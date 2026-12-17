@@ -1,4 +1,4 @@
-# NXFlow — v0.3.0
+# NXFlow — v0.3.1
 
 API development & automation platform: aplicación de escritorio, cliente HTTP, colecciones, entornos, editor visual de flows y CLI para personas y agentes.
 
@@ -132,3 +132,12 @@ nxflow flow validate Booking
 Para propiedades JSON de expresión, pasa su representación textual (por ejemplo `--value '{"a":1}'`); para número y objeto el CLI analiza JSON. Usa IDs para evitar referencias ambiguas.
 
 Pruebas de extremo a extremo en [test/flows.integration.test.js](test/flows.integration.test.js), con servidor HTTP local y datos ficticios. No se realizan cobros o peticiones a APIs comerciales.
+
+
+## 0.3.1 — entradas de Evaluate y exportación
+
+En Evaluate, añade una entrada, elige una salida de un bloque anterior o una variable, y asigna un alias. Por ejemplo `body = {{blocks.<id>.body}}` y `status = {{blocks.<id>.status}}`. En JavaScript puedes escribir `return { valid: status === 200, items: body.items };` o usar `inputs.body`. En modo JSON usa `{{inputs.body}}`. Las referencias exactas conservan el tipo y los literales JSON también están soportados. Las propiedades de salida detectadas en la última ejecución se muestran como opciones adicionales.
+
+En exportación de workspace o entorno puedes elegir Sin secretos o Incluir secretos. Esta última incluye los valores secretos disponibles en memoria, en texto plano; no los guarda automáticamente en el workspace. Si se cerró la sesión anterior, vuelve a introducir sus valores. El export de entorno usa el formato de variables de Postman y conserva la marca de secreto.
+
+Las conexiones del diagrama se actualizan visualmente durante el arrastre; cambiar posiciones no modifica la ejecución.

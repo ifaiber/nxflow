@@ -9,7 +9,7 @@ import {sendRequest} from '../../src/server.js';
 const args=process.argv.slice(2),flags={},pos=[];
 for(let i=0;i<args.length;i++){const a=args[i];if(a.startsWith('--')){const k=a.slice(2);if(['json','dry-run','secret','help'].includes(k))flags[k]=true;else{if(!['workspace','file','input','env','type','name','property','value','port','to','after'].includes(k)||!args[i+1]||args[i+1].startsWith('--'))throw Error('Invalid option: '+a);flags[k]=args[++i];}}else pos.push(a);}
 const [group,verb,...rest]=pos;
-const usage=`NXFlow CLI v0.3.0
+const usage=`NXFlow CLI v0.3.1
 nxflow workspace create <directory> <name>
 nxflow workspace open <directory> | list | current | close
 nxflow config get | set <language|theme> <value>
@@ -46,7 +46,7 @@ async function main(){
   if(action==='add'){const after=flags.after?item(f.nodes,flags.after,'block').id:undefined;return save(addBlock(f,required(flags.type,'type'),flags.name,after));}
   const n=item(f.nodes,nodeKey,'block');
   if(action==='get')return n;
-  if(action==='update'){const key=required(flags.property,'property');let value=required(flags.value,'value');const prop=registry[n.type].properties.find(p=>p.key===key);if(prop?.kind==='object'||prop?.kind==='number')value=JSON.parse(value);updateBlock(f,n.id,key,value);return save(n);}
+  if(action==='update'){const key=required(flags.property,'property');let value=required(flags.value,'value');const prop=registry[n.type].properties.find(p=>p.key===key);if(['object','number','bindings'].includes(prop?.kind))value=JSON.parse(value);updateBlock(f,n.id,key,value);return save(n);}
   if(action==='connect'){connect(f,n.id,flags.port||'next',flags.to?item(f.nodes,flags.to,'block').id:'');return save({edges:f.edges});}
   if(action==='delete'){removeBlock(f,n.id);return save({deleted:n.id});}
   throw Error('Unknown block command');

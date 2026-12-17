@@ -34,7 +34,7 @@ export function createServer({allowRequests=true}={}){
         const data=JSON.parse(Buffer.concat(chunks).toString());return json(200,req.url==='/api/evaluate'?{result:await evaluateScript(data.script,data.scope,controller.signal)}:await sendRequest(data,controller.signal));
       }catch(e){return json(400,{error:e.message});}
     }
-    const files={'/':'index.html','/app.js':'app.js','/core.js':'core.js','/flow-model.js':'flow-model.js','/style.css':'style.css','/desktop.js':'desktop.js','/i18n.js':'i18n.js'};
+    const files={'/':'index.html','/app.js':'app.js','/core.js':'core.js','/flow-model.js':'flow-model.js','/exports.js':'exports.js','/style.css':'style.css','/desktop.js':'desktop.js','/i18n.js':'i18n.js'};
     const file=files[req.url];if(req.method!=='GET'||!file)return json(404,{error:'No encontrado'});
     try{const data=await readFile(new URL('../public/'+file,import.meta.url));res.writeHead(200,{'Content-Type':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html; charset=utf-8'});res.end(data);}catch{json(500,{error:'Archivo no disponible'});}
   });

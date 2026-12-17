@@ -24,9 +24,21 @@ test('desktop renderer reads workspace, persists new flow, preferences and exter
   const name=window.document.querySelector('[data-field="node.name"]');name.value='Agent transform';name.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
   assert.equal(loadWorkspace(dir).model.flows[0].nodes[1].name,'Agent transform');
   click('view-diagram');assert.match(window.document.querySelector('.node.active').textContent,/Agent transform/);
+  // Drag node and assert connector changes before pointerup.
+  const moving=window.document.querySelector('.node.active'),edge=()=>window.document.querySelector('[data-edge-layer] path').getAttribute('d'),before=edge();
+  moving.dispatchEvent(new window.MouseEvent('pointerdown',{bubbles:true,clientX:100,clientY:100}));
+  moving.dispatchEvent(new window.MouseEvent('pointermove',{bubbles:true,clientX:180,clientY:160}));
+  assert.notEqual(edge(),before);
+  moving.dispatchEvent(new window.MouseEvent('pointerup',{bubbles:true}));await wait();
+  click('undo');await wait(); // undo move, then existing test undoes rename
+
   click('undo');await wait();assert.equal(loadWorkspace(dir).model.flows[0].nodes[1].name,'evaluate1');
   click('redo');await wait();assert.equal(loadWorkspace(dir).model.flows[0].nodes[1].name,'Agent transform');
   click('view-list');
+  click('add-binding');await wait();
+  const alias=window.document.querySelector('[data-field="binding.name.0"]');alias.value='payload';alias.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
+  const source=window.document.querySelector('[data-field="binding.source.0"]');source.value='{{input}}';source.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
+  assert.deepEqual(loadWorkspace(dir).model.flows[0].nodes[1].properties.inputs,[{name:'payload',expression:'{{input}}'}]);
   const text=window.document.querySelector('[data-field="blockSearch"]');text.value='Agent transform';text.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(window.document.querySelectorAll('.block-row').length,1);
   click('settings');const lang=window.document.querySelector('[data-field="settings.language"]');lang.value='en';lang.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
   assert.match(window.document.body.textContent,/Global settings/);assert.equal(getSettings().language,'en');

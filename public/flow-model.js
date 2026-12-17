@@ -4,7 +4,7 @@ const expr=(initial='null')=>prop('expression','Expresión JSON / referencias','
 export const registry=Object.freeze({
  start:{label:'Start',ports:[['next','Siguiente']],properties:[]},
  request:{label:'Request',ports:[['next','Siguiente']],properties:[prop('requestId','Petición guardada','request',''),prop('overrides','Overrides JSON','object',{}),prop('timeout','Timeout (ms)','number',30000,{min:1,max:120000})]},
- evaluate:{label:'Evaluate',ports:[['next','Siguiente']],properties:[prop('mode','Modo','select','json',{options:[['json','JSON'],['javascript','JavaScript']]}),expr(),prop('script','JavaScript (return ...)','code','return input;',{when:{mode:'javascript'}})]},
+ evaluate:{label:'Evaluate',ports:[['next','Siguiente']],properties:[prop('mode','Modo','select','json',{options:[['json','JSON'],['javascript','JavaScript']]}),prop('inputs','Entradas vinculadas','bindings',[]),expr(),prop('script','JavaScript (return ...)','code','return input;',{when:{mode:'javascript'}})]},
  variables:{label:'Variables',ports:[['next','Siguiente']],properties:[prop('operation','Operación','select','set',{options:[['set','Set'],['append','Append'],['increment','Increment'],['delete','Delete']]}),expr('{}')]},
  condition:{label:'Condition',ports:[['true','Verdadero'],['false','Falso']],properties:[expr('false')]},
  foreach:{label:'For Each',ports:[['body','Cuerpo de iteración'],['next','Después del bucle']],properties:[prop('items','Colección JSON / referencia','json','[]'),prop('maxItems','Máximo de elementos','number',1000,{min:1,max:10000})]},
@@ -51,7 +51,14 @@ export function updateBlock(f,nodeId,key,value){
  const p=registry[n.type].properties.find(x=>x.key===key);if(!p)throw Error('Unknown property: '+key);
  checkProperty(p,value);n.properties[key]=value;
 }
+const reservedAliases=new Set('input blocks flow env global collection iteration inputs context constructor __proto__ prototype undefined NaN Infinity eval arguments await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'.split(' '));
+export function validInputName(name){return typeof name==='string'&&/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)&&!reservedAliases.has(name);}
+export function inputExpression(value){if(typeof value!=='string')throw Error('Input expression must be text');const v=value.trim();if(/^\{\{[^{}]+\}\}$/.test(v))return v;return JSON.parse(v);}
+export function validateInputs(value){if(!Array.isArray(value))throw Error('Inputs must be an array');const names=new Set();for(const b of value){if(!b||!validInputName(b.name)||names.has(b.name))throw Error('Invalid or duplicate input alias: '+b?.name);names.add(b.name);inputExpression(b.expression);}return value;}
+export function upstreamNodes(f,id){const seen=new Set([id]),queue=[id];while(queue.length){const target=queue.shift();for(const edge of f.edges)if(edge.to===target&&!seen.has(edge.from)){seen.add(edge.from);queue.push(edge.from);}}return f.nodes.filter(n=>n.id!==id&&seen.has(n.id));}
+export function edgeGeometry(f,edge){const p=position(f,edge.from),q=position(f,edge.to);return {path:'M '+(p.x+148)+' '+(p.y+30)+' C '+(p.x+205)+' '+(p.y+30)+', '+(q.x-55)+' '+(q.y+30)+', '+q.x+' '+(q.y+30),x:(p.x+148+q.x)/2,y:(p.y+q.y)/2+24};}
 function checkProperty(p,value){
+ if(p.kind==='bindings')validateInputs(value);
  if(p.kind==='number'&&(!Number.isInteger(value)||value<p.min||value>p.max))throw Error('Invalid '+p.key);
  if(p.kind==='select'&&!p.options.some(([k])=>k===value))throw Error('Invalid '+p.key);
  if(p.kind==='object'&&(!value||Array.isArray(value)||typeof value!=='object'))throw Error('Invalid '+p.key);

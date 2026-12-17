@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+- Exportación de workspace o entorno con inclusión explícita de secretos de sesión.
+- Conexiones del diagrama siguen los bloques en tiempo real durante el arrastre.
+- Entradas dinámicas con alias en Evaluate y selección de fuentes de bloques/variables.
+- Pruebas de exportación, entradas tipadas, arrastre y persistencia.
+
 ## 0.3.0
 - Modelo de Flow v2 con nodos, propiedades, conexiones y layout separados; migración de v1.
 - Diagrama y lista jerárquica sincronizados, inspector común, búsqueda, filtros, edición masiva, duplicación y Undo/Redo.

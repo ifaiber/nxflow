@@ -1,4 +1,4 @@
-import {migrateFlow,validateFlow,target,defaults} from './flow-model.js';
+import {migrateFlow,validateFlow,target,defaults,inputExpression} from './flow-model.js';
 export const uid = () => crypto.randomUUID();
 export const request = (name='Nueva petición') => ({id:uid(),name,method:'GET',url:'',headers:[],params:[],auth:{type:'none'},body:'',bodyType:'none'});
 export const pairs = values => (values||[]).map(v=>({key:v.key??v.name??'',value:v.value??'',enabled:!(v.disabled||v.enabled===false)}));
@@ -105,7 +105,7 @@ export async function runFlow(raw,{collections=[],globals=[],environment,input={
      const found=findRequest(collections,p.requestId),scoped=contextFor({globals,environment,collection:found.collection,input,blocks,locals,iteration});
      result=await execute(prepare({...found.request,...p.overrides,timeout:p.timeout},scoped),signal);
     }else if(n.type==='evaluate'){
-     if(p.mode==='javascript'){if(!evaluateScript)throw Error('JavaScript evaluator unavailable');result=await evaluateScript(p.script,ctx,signal);}else result=expression();
+     const inputs=Object.fromEntries(p.inputs.map(b=>[b.name,resolve(inputExpression(b.expression),ctx)]));const scoped={...ctx,inputs};if(p.mode==='javascript'){if(!evaluateScript)throw Error('JavaScript evaluator unavailable');result=await evaluateScript(p.script,scoped,signal);}else result=resolve(JSON.parse(p.expression),scoped);
     }else if(n.type==='condition'){result=evaluateCondition(expression());next=target(flow,id,result?'true':'false');}
     else if(n.type==='variables'){
      const value=expression();if(p.operation==='delete'){if(!Array.isArray(value)||value.some(x=>typeof x!=='string'))throw Error('Delete requires an array of names');for(const k of value)delete locals[k];result=value;}

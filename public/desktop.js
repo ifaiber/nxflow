@@ -22,3 +22,14 @@ export function confirmAction(message){
   dialog.addEventListener('close',()=>{const ok=dialog.returnValue==='accept';dialog.remove();resolve(ok);},{once:true});dialog.showModal();
  });
 }
+export function chooseExport(){
+ return new Promise(resolve=>{
+  const dialog=document.createElement('dialog');dialog.className='nx-dialog';
+  const title=document.createElement('h3');title.textContent='Exportar JSON';
+  const description=document.createElement('p');description.textContent='Los secretos solo se incluyen si eliges exportarlos. El archivo con secretos contiene credenciales en texto plano. Las credenciales escritas directamente en peticiones también pueden estar presentes.';
+  const buttons=document.createElement('div');buttons.className='dialog-actions export-actions';
+  for(const [label,value] of [['Cancelar','cancel'],['Sin secretos','redacted'],['Incluir secretos','secrets']]){const b=document.createElement('button');b.textContent=label;b.type='button';b.className=value==='redacted'?'primary':'outline';b.onclick=()=>dialog.close(value);buttons.append(b);}
+  dialog.append(title,description,buttons);document.body.append(dialog);
+  dialog.addEventListener('close',()=>{const result=dialog.returnValue==='secrets'?true:dialog.returnValue==='redacted'?false:null;dialog.remove();resolve(result);},{once:true});dialog.showModal();
+ });
+}

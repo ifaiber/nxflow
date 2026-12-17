@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
+import {createWorkspace,loadWorkspace,saveWorkspace} from '../packages/workspace/index.js';
+import {createSecretVault,systemEncryption} from '../apps/desktop/secrets.js';
+import {exportWorkspace,exportEnvironment} from '../public/exports.js';
+import {contextFor,prepare,request} from '../public/core.js';
+
+function fixture(t){
+ const base=fs.mkdtempSync(path.join(os.tmpdir(),'nxflow-vault-'));
+ t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const directory=path.join(base,'secrets'),key=randomBytes(32);
+ const encryption={available:async()=>true,encrypt:async text=>{const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);return Buffer.concat([iv,cipher.update(text,'utf8'),cipher.final(),cipher.getAuthTag()]);},decrypt:async bytes=>{const cipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));cipher.setAuthTag(bytes.subarray(-16));return Buffer.concat([cipher.update(bytes.subarray(12,-16)),cipher.final()]).toString('utf8');}};
+ const w=createWorkspace(path.join(base,'work'),'Work',{activate:false});
+ return {base,directory,encryption,w,vault:()=>createSecretVault(encryption,{directory})};
+}
+const env=(id,value)=>({id,name:id,variables:[{key:'token',secret:true,value,enabled:true}]});
+test('secrets survive new vault instance, remain off workspace disk, and resolve into HTTP requests',async t=>{
+ const {w,directory,vault}=fixture(t);
+ w.model.environments=[env('qa','qa-secret-123'),env('prod','prod-secret-123')];w.model.activeEnv='qa';
+ w.model.globals=[{key:'token',value:'global-secret-123',secret:true}];
+ w.model.collections=[{id:'api',name:'API',variables:[{key:'token',value:'collection-secret-123',secret:true}],items:[]}];
+ const saved=await vault().save(w.path,w.revision,w.model);
+ const disk=loadWorkspace(w.path);
+ assert.equal(disk.revision,saved.revision);
+ assert.ok(!JSON.stringify(disk).includes('secret-123'));
+ const files=fs.readdirSync(directory);assert.equal(files.length,1);assert.match(files[0],/\.vault$/);
+ assert.ok(!fs.readFileSync(path.join(directory,files[0])).includes(Buffer.from('qa-secret-123')));
+ const restarted=await vault().hydrate(disk);
+ assert.deepEqual(restarted.model.environments,[...w.model.environments].sort((a,b)=>a.id.localeCompare(b.id)));
+ assert.deepEqual(restarted.model.globals,w.model.globals);
+ assert.deepEqual(restarted.model.collections,w.model.collections);
+ const r=request();r.url='https://example.com';r.auth={type:'bearer',token:'{{env.token}}'};
+ const prepared=prepare(r,contextFor({environment:restarted.model.environments.find(x=>x.id==='qa')}));
+ assert.equal(Object.fromEntries(prepared.headers).Authorization,'Bearer qa-secret-123');
+ assert.equal(exportWorkspace(restarted.model).workspace.environments[0].variables[0].value,'');
+ assert.equal(exportEnvironment(restarted.model.environments.find(x=>x.id==='qa'),{includeSecrets:true}).values[0].value,'qa-secret-123');
+ const other=createWorkspace(path.join(path.dirname(w.path),'other'),'Other',{activate:false});
+ other.model.environments=[env('qa','')];saveWorkspace(other.path,other.revision,other.model);
+ assert.equal((await vault().hydrate(loadWorkspace(other.path))).model.environments[0].variables[0].value,'');
+});
+test('secret-only edit does not change workspace revision; external CLI edits preserve secrets; deletion clears vault',async t=>{
+ const {w,directory,vault}=fixture(t);
+ w.model.environments=[env('qa','first')];
+ const first=await vault().save(w.path,w.revision,w.model);
+ first.model.environments[0].variables[0].value='second';
+ const second=await vault().save(w.path,first.revision,first.model);
+ assert.equal(second.revision,first.revision);
+ const external=loadWorkspace(w.path);external.model.flows=[];external.model.environments[0].name='QA renamed';saveWorkspace(w.path,external.revision,external.model);
+ const reopened=await vault().hydrate(loadWorkspace(w.path));assert.equal(reopened.model.environments[0].variables[0].value,'second');
+ reopened.model.environments[0].variables[0].value='';
+ await vault().save(w.path,reopened.revision,reopened.model);
+ assert.equal((await vault().hydrate(loadWorkspace(w.path))).model.environments[0].variables[0].value,'');
+ assert.deepEqual(fs.readdirSync(directory),[]);
+});
+test('revision conflict, encryption failure and corrupt vault cannot overwrite the encrypted data',async t=>{
+ const {w,vault,directory,encryption}=fixture(t);
+ w.model.environments=[env('qa','first')];
+ const first=await vault().save(w.path,w.revision,w.model);
+ const file=path.join(directory,fs.readdirSync(directory)[0]),bytes=fs.readFileSync(file);
+ first.model.environments[0].variables[0].value='second';
+ await assert.rejects(vault().save(w.path,w.revision,first.model),/changed on disk/);
+ encryption.available=async()=>false;
+ await assert.rejects(vault().save(w.path,first.revision,first.model),/no está disponible/);
+ assert.deepEqual(fs.readFileSync(file),bytes);
+ encryption.available=async()=>true;
+ fs.writeFileSync(file,Buffer.from('broken'));
+ await assert.rejects(vault().hydrate(loadWorkspace(w.path)),/descifrar/);
+ await assert.rejects(vault().save(w.path,first.revision,first.model),/descifrar/);
+ assert.equal(fs.readFileSync(file,'utf8'),'broken');
+ assert.equal(loadWorkspace(w.path).model.environments[0].variables[0].value,'');
+});
+test('OS crypto adapter rejects insecure Linux fallback and picks async Windows API',async()=>{
+ assert.equal(await systemEncryption({isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=> 'basic_text'},'linux').available(),false);
+ let called=false;
+ const adapter=systemEncryption({isAsyncEncryptionAvailable:async()=>true,encryptStringAsync:async v=>{called=true;return Buffer.from(v);},decryptStringAsync:async b=>({result:b.toString()})},'win32');
+ assert.equal(await adapter.available(),true);assert.equal(await adapter.decrypt(await adapter.encrypt('hello')),'hello');assert.equal(called,true);
+});

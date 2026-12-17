@@ -26,6 +26,14 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Verify Windows encrypted vault across Electron restarts
+        shell: pwsh
+        run: |
+          $env:NXFLOW_VAULT_SMOKE_DIR = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          npm exec -- electron .github/scripts/vault-smoke.cjs --vault-write
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm exec -- electron .github/scripts/vault-smoke.cjs --vault-read
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: npm run dist -- --win --publish never
       - uses: actions/upload-artifact@v4
         with:

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+- Almacén local cifrado de secretos mediante Electron safeStorage, separado del workspace.
+- Recuperación automática al abrir, persistencia de ediciones y eliminación de valores, sin fallback a texto plano.
+- Pruebas de aislamiento, conflictos, restauración, exportación y renderer.
+
 ## 0.3.1
 - Exportación de workspace o entorno con inclusión explícita de secretos de sesión.
 - Conexiones del diagrama siguen los bloques en tiempo real durante el arrastre.

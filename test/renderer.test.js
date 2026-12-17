@@ -1,21 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
+import {createSecretVault} from '../apps/desktop/secrets.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createWorkspace,loadWorkspace,saveWorkspace,getSettings,setSettings} from '../packages/workspace/index.js';
 test('desktop renderer reads workspace, persists new flow, preferences and external additions',async()=>{
- const base=fs.mkdtempSync(path.join(os.tmpdir(),'nxflow-render-'));process.env.NXFLOW_CONFIG_DIR=path.join(base,'config');const dir=path.join(base,'work');createWorkspace(dir,'Team');
+ const base=fs.mkdtempSync(path.join(os.tmpdir(),'nxflow-render-'));process.env.NXFLOW_CONFIG_DIR=path.join(base,'config');const dir=path.join(base,'work');const initial=createWorkspace(dir,'Team');initial.model.environments=[{id:'qa',name:'QA',variables:[{key:'token',secret:true,value:'',enabled:true}]}];saveWorkspace(dir,initial.revision,initial.model);
+ const vault=createSecretVault({available:async()=>true,encrypt:async text=>Buffer.from(text).map(v=>v^123),decrypt:async data=>data.map(v=>v^123).toString()});
  const dom=new JSDOM('<!doctype html><html><body><div id="app"></div><input id="import" type="file"></body></html>',{url:'http://localhost:4317/'});
  const {window}=dom;const original={};for(const k of ['window','document','NodeFilter','matchMedia','setInterval'])original[k]=globalThis[k];
  let poll;globalThis.window=window;globalThis.document=window.document;globalThis.NodeFilter=window.NodeFilter;globalThis.matchMedia=()=>({matches:false});globalThis.setInterval=fn=>{poll=fn;return 0;};
- window.nxflow={settings:async()=>getSettings(),updateSettings:async patch=>setSettings(patch),readWorkspace:async()=>loadWorkspace(dir),saveWorkspace:async(revision,model)=>saveWorkspace(dir,revision,model)};
+ window.nxflow={settings:async()=>getSettings(),updateSettings:async patch=>setSettings(patch),readWorkspace:async()=>vault.hydrate(loadWorkspace(dir)),saveWorkspace:async(revision,model)=>vault.save(dir,revision,model)};
  const wait=()=>new Promise(r=>setTimeout(r,30));
  try{
   await import('../public/app.js');await wait();
   const click=action=>window.document.querySelector('[data-action="'+action+'"]').click();
   assert.match(window.document.body.textContent,/Team/);
+  window.document.querySelector('[data-action="page"][data-id="environments"]').click();
+  const secret=window.document.querySelector('input[type="password"]');
+  secret.value='saved-on-input';secret.dispatchEvent(new window.Event('input',{bubbles:true}));await wait();
+  assert.equal(loadWorkspace(dir).model.environments[0].variables[0].value,'');
+  assert.equal((await vault.hydrate(loadWorkspace(dir))).model.environments[0].variables[0].value,'saved-on-input');
+  click('workspace-home');await wait();click('reload-workspace');await wait();click('back-workspace');
+  window.document.querySelector('[data-action="page"][data-id="environments"]').click();
+  assert.equal(window.document.querySelector('input[type="password"]').value,'saved-on-input');
   window.document.querySelector('[data-action="page"][data-id="flows"]').click();click('new-flow');await wait();
   assert.equal(loadWorkspace(dir).model.flows.length,1);
   window.document.querySelector('[data-action="add-node"][data-id="evaluate"]').click();await wait();

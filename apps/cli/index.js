@@ -9,7 +9,7 @@ import {sendRequest} from '../../src/server.js';
 const args=process.argv.slice(2),flags={},pos=[];
 for(let i=0;i<args.length;i++){const a=args[i];if(a.startsWith('--')){const k=a.slice(2);if(['json','dry-run','secret','help'].includes(k))flags[k]=true;else{if(!['workspace','file','input','env','type','name','property','value','port','to','after'].includes(k)||!args[i+1]||args[i+1].startsWith('--'))throw Error('Invalid option: '+a);flags[k]=args[++i];}}else pos.push(a);}
 const [group,verb,...rest]=pos;
-const usage=`NXFlow CLI v0.3.1
+const usage=`NXFlow CLI v0.3.2
 nxflow workspace create <directory> <name>
 nxflow workspace open <directory> | list | current | close
 nxflow config get | set <language|theme> <value>

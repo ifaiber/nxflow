@@ -1,7 +1,7 @@
 export const uid = () => crypto.randomUUID();
 export const request = (name='Nueva petición') => ({id:uid(),name,method:'GET',url:'',headers:[],params:[],auth:{type:'none'},body:'',bodyType:'none'});
 export const pairs = values => (values||[]).map(v=>({key:v.key??v.name??'',value:v.value??'',enabled:!(v.disabled||v.enabled===false)}));
-export const vars = values => Object.fromEntries((values||[]).filter(v=>v.enabled!==false&&v.key).map(v=>[v.key,v.value]));
+export const vars = values => Object.fromEntries((values||[]).filter(v=>v.enabled!==false&&v.key&&!(v.secret&&!v.value)).map(v=>[v.key,v.value]));
 export function at(source,path){
   return path.split('.').reduce((o,k)=>o!=null&&Object.hasOwn(Object(o),k)&&!['__proto__','constructor','prototype'].includes(k)?o[k]:undefined,source);
 }

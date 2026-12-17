@@ -1,1 +1,55 @@
-{"name":"nxflow","version":"0.1.0","private":true,"type":"module","description":"Local API development and automation workspace","engines":{"node":">=22"},"scripts":{"start":"node src/server.js","test":"node --test","check":"node --check public/app.js && node --check src/server.js && node --test"}}
+{
+  "name": "nxflow",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Local API development and automation workspace",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "check": "node --check public/app.js && node --check apps/desktop/main.js && node --check apps/cli/index.js && node --test",
+    "web": "node src/server.js",
+    "cli": "node apps/cli/index.js",
+    "desktop": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder"
+  },
+  "main": "apps/desktop/main.js",
+  "bin": {
+    "nxflow": "apps/cli/index.js"
+  },
+  "devDependencies": {
+    "electron": "45.8.1",
+    "electron-builder": "^26.0.12",
+    "jsdom": "^31.3.0"
+  },
+  "build": {
+    "appId": "com.nxflow.desktop",
+    "productName": "NXFlow",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "apps/**/*",
+      "packages/**/*",
+      "public/**/*",
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": "dmg"
+    },
+    "linux": {
+      "target": "AppImage"
+    }
+  }
+}

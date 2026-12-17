@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {spawnSync} from 'node:child_process';
+import {createWorkspace,loadWorkspace,saveWorkspace,getSettings,setSettings,withRuntimeSecrets} from '../packages/workspace/index.js';
+const base=fs.mkdtempSync(path.join(os.tmpdir(),'nxflow-'));
+process.env.NXFLOW_CONFIG_DIR=path.join(base,'config');
+test.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+test('workspace folder, settings, resource files and optimistic concurrency',()=>{
+ const dir=path.join(base,'workspace');
+ const w=createWorkspace(dir,'Team');
+ assert.deepEqual(fs.readdirSync(dir).sort(),['.nxflow','collections','environments','flows','workspace.json']);
+ assert.equal(getSettings().activeWorkspace,dir);
+ assert.equal(setSettings({language:'en',theme:'light'}).language,'en');
+ const m=w.model;m.environments.push({id:'qa',name:'QA',variables:[{key:'token',value:'sensitive',secret:true},{key:'baseUrl',value:'https://example.com'}]});m.activeEnv='qa';
+ m.collections.push({id:'api',name:'API',variables:[],items:[{id:'r1',name:'Get',method:'GET',url:'{{baseUrl}}'}]});
+ const saved=saveWorkspace(dir,w.revision,m);
+ assert.ok(fs.existsSync(path.join(dir,'collections','api.json')));
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'environments','qa.json'))).variables[0].value,'');
+ assert.equal(withRuntimeSecrets(saved.model,{NXFLOW_SECRET_TOKEN:'abc'}).environments[0].variables[0].value,'abc');
+ assert.throws(()=>saveWorkspace(dir,w.revision,m),/changed on disk/);
+ assert.throws(()=>createWorkspace(dir,'Overwrite'),/already/);
+ const file=path.join(dir,'collections','api.json');const data=JSON.parse(fs.readFileSync(file));data.name='External';fs.writeFileSync(file,JSON.stringify(data));
+ assert.notEqual(loadWorkspace(dir).revision,saved.revision);
+ assert.throws(()=>saveWorkspace(dir,saved.revision,m),/changed on disk/);
+});
+test('CLI saves resources shared by GUI and respects --dry-run',()=>{
+ const dir=path.join(base,'cli');const cli=(...argv)=>{const out=spawnSync(process.execPath,['apps/cli/index.js',...argv],{encoding:'utf8',env:process.env});assert.equal(out.status,0,out.stderr);return JSON.parse(out.stdout);};
+ cli('workspace','create',dir,'CLI');
+ cli('collection','create','API');
+ cli('env','create','QA');cli('env','set','QA','baseUrl','https://example.com');cli('env','set','QA','token','--secret');cli('env','use','QA');
+ const req=path.join(base,'request.json');fs.writeFileSync(req,JSON.stringify({name:'Search',method:'GET',url:'{{baseUrl}}/search'}));
+ const created=cli('request','create','API','--file',req);
+ assert.equal(cli('request','list')[0].id,created.id);
+ assert.equal(cli('request','run',created.id,'--dry-run').valid,true);
+ const flow=cli('flow','create','Search flow');assert.equal(cli('flow','validate',flow.id).valid,true);
+ assert.equal(loadWorkspace(dir).model.flows[0].id,flow.id);
+ assert.equal(cli('config','get').language,'en');
+});
+test('workspace ignores unrelated files and rejects unsafe IDs',()=>{
+ const dir=path.join(base,'validation'),w=createWorkspace(dir,'Validation');
+ fs.writeFileSync(path.join(dir,'notes.txt'),'keep');
+ w.model.collections.push({id:'../outside',name:'bad',variables:[],items:[]});
+ assert.throws(()=>saveWorkspace(dir,w.revision,w.model),/Invalid/);
+ assert.equal(fs.readFileSync(path.join(dir,'notes.txt'),'utf8'),'keep');
+});

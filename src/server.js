@@ -18,7 +18,7 @@ export async function sendRequest(p,signal){
   const raw=Buffer.concat(chunks).toString('utf8');let body;try{body=JSON.parse(raw);}catch{body=raw;}
   return {status:response.status,statusText:response.statusText,headers:Object.fromEntries(response.headers),body,raw,size,duration:Math.round(performance.now()-start)};
 }
-export function createServer(){
+export function createServer({allowRequests=true}={}){
   return http.createServer(async(req,res)=>{
     const json=(code,data)=>{res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
     res.setHeader('X-Content-Type-Options','nosniff');
@@ -26,14 +26,14 @@ export function createServer(){
     const host=req.headers.host;
     if(!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host||''))return json(403,{error:'Host no permitido'});
     if(req.headers.origin&&req.headers.origin!=='http://'+host)return json(403,{error:'Origen no permitido'});
-    if(req.url==='/api/request'&&req.method==='POST'){
+    if(allowRequests&&req.url==='/api/request'&&req.method==='POST'){
       if(req.headers['x-nxflow']!=='local'||!req.headers['content-type']?.startsWith('application/json'))return json(403,{error:'Solicitud local requerida'});
       try{let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size>2*1024*1024)return json(413,{error:'Petición excede 2 MB'});chunks.push(c);}
         const controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});
         return json(200,await sendRequest(JSON.parse(Buffer.concat(chunks).toString()),controller.signal));
       }catch(e){return json(400,{error:e.message});}
     }
-    const files={'/':'index.html','/app.js':'app.js','/core.js':'core.js','/style.css':'style.css'};
+    const files={'/':'index.html','/app.js':'app.js','/core.js':'core.js','/style.css':'style.css','/desktop.js':'desktop.js','/i18n.js':'i18n.js'};
     const file=files[req.url];if(req.method!=='GET'||!file)return json(404,{error:'No encontrado'});
     try{const data=await readFile(new URL('../public/'+file,import.meta.url));res.writeHead(200,{'Content-Type':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html; charset=utf-8'});res.end(data);}catch{json(500,{error:'Archivo no disponible'});}
   });

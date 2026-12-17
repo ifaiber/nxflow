@@ -1,4 +1,4 @@
-import {migrateFlow,validateStructure} from '../../public/flow-model.js';
+import {normalizeFlow,validateStructure} from '../../public/flow-model.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -34,7 +34,7 @@ export function validateModel(m){
   if(!item||typeof item.id!=='string'||!safeId.test(item.id)||typeof item.name!=='string'||ids.has(item.id))throw Error('Invalid or duplicate '+group+' ID');ids.add(item.id);
   if(group==='collections'){pairs(item.variables);requestTree(item.items,new Set());}
   if(group==='environments')pairs(item.variables);
-  if(group==='flows')validateStructure(migrateFlow(item));
+  if(group==='flows')validateStructure(normalizeFlow(item));
  }}
  const itemIds=new Set();for(const c of m.collections)requestTree(c.items,itemIds);
  if(m.activeEnv!=null&&!m.environments.some(v=>v.id===m.activeEnv))throw Error('Unknown active environment');return m;
@@ -58,7 +58,7 @@ function readUnlocked(dir){
  if(meta.schemaVersion!==1||typeof meta.name!=='string')throw Error('Not an NXFlow workspace');
  const m={globals:meta.globals||[],activeEnv:meta.activeEnv??null};
  for(const group of groups){const folder=path.join(dir,group);plainDir(folder);m[group]=fs.readdirSync(folder).filter(n=>n.endsWith('.json')).sort().map(n=>{const f=path.join(folder,n);plainFile(f);const v=parse(f);if(n!==v.id+'.json')throw Error('Filename must match ID: '+n);return v;});}
- validateModel(m);m.flows=m.flows.map(migrateFlow);
+ validateModel(m);m.flows=m.flows.map(normalizeFlow);
  const revision=createHash('sha256').update(JSON.stringify({name:meta.name,model:m})).digest('hex');
  return {path:dir,name:meta.name,model:m,revision};
 }
@@ -74,7 +74,7 @@ export function createWorkspace(dir,name,{activate=true}={}){
 export function loadWorkspace(dir){dir=canonical(dir);return lock(dir,()=>readUnlocked(dir));}
 export function openWorkspace(dir){const r=loadWorkspace(dir);rememberWorkspace(r.path,r.name);return r;}
 export function saveWorkspace(dir,expected,model){
- dir=canonical(dir);model=scrub(validateModel(model));model.flows=model.flows.map(migrateFlow);
+ dir=canonical(dir);model=scrub(validateModel(model));model.flows=model.flows.map(normalizeFlow);
  return lock(dir,()=>{
  const current=readUnlocked(dir);if(current.revision!==expected){const error=Error('Workspace changed on disk. Reload before saving; changes were not overwritten.');error.code='REVISION_CONFLICT';throw error;}
  for(const group of groups){const folder=path.join(dir,group),desired=new Set(model[group].map(x=>x.id+'.json'));for(const item of model[group])writeIfChanged(path.join(folder,item.id+'.json'),item);

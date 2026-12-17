@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {newFlow,addBlock,connect,connectPorts} from '../public/flow-model.js';
 import {resolve,prepare,contextFor,importPostman,runFlow,evaluateCondition} from '../public/core.js';
 test('resolve preserves types and respects scopes',()=>{
  const ctx=contextFor({globals:[{key:'x',value:'global'}],collection:{variables:[{key:'x',value:'collection'}]},environment:{variables:[{key:'x',value:'env'}]},input:{amount:123,items:[1,2]}});
@@ -22,10 +23,16 @@ test('environment import preserves disabled and secret flags',()=>{
  assert.equal(e.kind,'environment');assert.equal(e.value.variables[0].secret,true);assert.equal(e.value.variables[0].enabled,false);
 });
 test('flow executes collection request, condition and typed output',async()=>{
- const flow={start:'s',nodes:[{id:'s',name:'start',type:'start',next:'r'},{id:'r',name:'auth',type:'request',requestId:'req',next:'c'},{id:'c',name:'check',type:'condition',expression:'{"left":"{{blocks.auth.status}}","op":"eq","right":200}',next:'o',otherwise:'bad'},{id:'o',name:'out',type:'output',expression:'"{{blocks.auth.body.token}}"'},{id:'bad',name:'bad',type:'output',expression:'false'}]};
+ const flow=newFlow('HTTP');const r=addBlock(flow,'request','auth',flow.start);r.properties.requestId='req';
+ const c=addBlock(flow,'condition','check',r.id);c.properties.expression='{"left":"{{blocks.auth.status}}","op":"eq","right":200}';
+ const o=addBlock(flow,'output','out'),bad=addBlock(flow,'output','bad');o.properties.expression='"{{blocks.auth.body.token}}"';bad.properties.expression='false';
+ const done=flow.nodes.find(n=>n.type==='done');connect(flow,c.id,'true',o.id);connect(flow,c.id,'false',bad.id);connect(flow,o.id,'done',done.id);connect(flow,bad.id,'done',done.id);
  const result=await runFlow(flow,{collections:[{variables:[],items:[{id:'req',method:'GET',url:'https://example.com'}]}],execute:async()=>({status:200,body:{token:'abc'}})});
- assert.equal(result.at(-1).result,'abc');assert.equal(result.length,4);assert.equal(evaluateCondition({op:'eq',left:1,right:'1'}),false);
+ assert.equal(result.at(-1).result,'abc');assert.equal(result.length,5);assert.equal(evaluateCondition({op:'eq',left:1,right:'1'}),false);
 });
 test('cycles fail instead of running indefinitely',async()=>{
- await assert.rejects(runFlow({start:'s',nodes:[{id:'s',name:'s',type:'start',next:'a'},{id:'a',name:'a',type:'output',expression:'null',next:'b'},{id:'b',name:'b',type:'output',expression:'null',next:'a'}]},{collections:[],execute:async()=>{}}),/Ciclo/);
+ const f=newFlow('Cycle'),a=addBlock(f,'output','a',f.start),b=addBlock(f,'output','b',a.id);
+ assert.throws(()=>connectPorts(f,{from:b.id,port:'done',to:a.id}),/Ciclo/);
+ f.edges.push({id:'cycle',kind:'execution',from:b.id,port:'done',to:a.id,toPort:'start'});
+ await assert.rejects(runFlow(f,{collections:[],execute:async()=>{}}),/Ciclo/);
 });

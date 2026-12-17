@@ -49,6 +49,14 @@ test('desktop renderer reads workspace, persists new flow, preferences and exter
   const alias=window.document.querySelector('[data-field="binding.name.0"]');alias.value='payload';alias.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
   const source=window.document.querySelector('[data-field="binding.source.0"]');source.value='{{input}}';source.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
   assert.deepEqual(loadWorkspace(dir).model.flows[0].nodes[1].properties.inputs,[{name:'payload',expression:'{{input}}'}]);
+  click('view-diagram');
+  const outPort=window.document.querySelector('[data-port="input"][data-direction="outputs"]');
+  const inPort=window.document.querySelector('[data-port="input:+"][data-direction="inputs"]');
+  outPort.dispatchEvent(new window.MouseEvent('pointerdown',{bubbles:true,clientX:100,clientY:100}));
+  inPort.dispatchEvent(new window.MouseEvent('pointerup',{bubbles:true,clientX:200,clientY:200}));await wait();
+  const wired=loadWorkspace(dir).model.flows[0];assert.ok(wired.edges.some(e=>e.kind==='data'&&e.toPort==='input:value1'));
+  assert.ok(window.document.querySelector('[data-edge-layer] path[stroke-dasharray]'));
+  click('view-list');
   const text=window.document.querySelector('[data-field="blockSearch"]');text.value='Agent transform';text.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(window.document.querySelectorAll('.block-row').length,1);
   click('settings');const lang=window.document.querySelector('[data-field="settings.language"]');lang.value='en';lang.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
   assert.match(window.document.body.textContent,/Global settings/);assert.equal(getSettings().language,'en');

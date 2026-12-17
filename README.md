@@ -89,16 +89,16 @@ nxflow flow create "Booking"
 nxflow flow validate "Booking"
 ```
 
-Los cambios del agente quedan guardados y aparecen en la interfaz. Usa IDs en lugar de nombres cuando estos sean ambiguos. Los flows se pueden importar o actualizar con un JSON de esquema 2 (exporta uno existente como referencia). Los flows 0.2.0 se migran al leer; la siguiente escritura los guarda en el formato nuevo. No se ejecuta ninguna petición al crear/importar. `flow validate` revisa estructura y referencias; `request run --dry-run` resuelve parámetros sin enviar tráfico, `flow run --dry-run` solo valida el grafo.
+Los cambios del agente quedan guardados y aparecen en la interfaz. Usa IDs en lugar de nombres cuando estos sean ambiguos. Los flows se pueden importar o actualizar con un JSON de esquema 3 (exporta uno existente como referencia). No hay migración de esquemas anteriores: crea un workspace nuevo o respalda y retira los JSON antiguos de flows/ antes de abrir el workspace existente. Las colecciones, environments y secretos existentes no cambian de formato. No se ejecuta ninguna petición al crear/importar. `flow validate` revisa estructura y referencias; `request run --dry-run` resuelve parámetros sin enviar tráfico, `flow run --dry-run` solo valida el grafo.
 
 ## Cliente y flows
 
 - HTTP/HTTPS, headers, query, JSON, XML/raw, form URL-encoded, autenticación Bearer, Basic y API Key.
 - Importación Postman Collection v2.1, entornos y globals; scripts, OAuth2 y otros formatos no soportados generan advertencias.
-- Bloques Start, Request (petición guardada, overrides y timeout), Evaluate, Condition, Variables, For Each, Merge y Output.
+- Bloques Start, Request (petición guardada, overrides y timeout), Evaluate, Condition, Set Variable, Get Variable, For Each, Merge, Output y Done.
 - `{{variable}}`, `{{env.baseUrl}}`, `{{blocks.auth.body.token}}`, `{{input.amount}}`; las referencias exactas conservan tipo JSON.
 - Condition admite booleanos u objetos left/op/right (eq, ne, gt, gte, lt, lte, exists). Evaluate admite JSON declarativo y JavaScript síncrono aislado en QuickJS (WASM), con límites de 1 s, 32 MB y sin APIs de Node, navegador o red.
-- El cliente web legado se puede ejecutar con `npm run web`, separado del workspace de escritorio. Para migrar datos antiguos, exporta su workspace e impórtalo en el nuevo.
+- El cliente web legado se puede ejecutar con `npm run web`, separado del workspace de escritorio. Los flows anteriores al esquema 3 no se importan.
 
 ## Seguridad y concurrencia
 
@@ -106,17 +106,17 @@ Los cambios del agente quedan guardados y aparecen en la interfaz. Usa IDs en lu
 - Las variables marcadas secretas se guardan cifradas en la aplicación de escritorio, fuera del workspace, en `secrets/*.vault` dentro de la carpeta local de configuración (Windows: `%APPDATA%\NXFlow`). Se recuperan automáticamente al abrir el workspace con la misma cuenta del sistema y ruta. Electron safeStorage usa DPAPI en Windows, Keychain en macOS y un llavero de sistema en Linux (se rechaza el fallback inseguro). Los archivos del workspace conservan únicamente la marca de secreto y un valor vacío; el CLI independiente sigue recibiendo secretos por variables de proceso, por ejemplo `NXFLOW_SECRET_TOKEN`. No pasar valores secretos como argumentos ni guardar credenciales directamente en cuerpos/headers/auth. Los resultados de las APIs pueden contener información confidencial. El vault no protege contra aplicaciones maliciosas ejecutadas con la misma cuenta de Windows; no se sincroniza con Git ni se traslada automáticamente a otra ruta o equipo.
 - Electron usa sandbox, aislamiento de contexto, IPC limitado y bloqueo de navegación externa. El servidor estático escucha solo en loopback; en escritorio no ofrece un endpoint HTTP de ejecución.
 - El runner es para uso local autorizado, incluyendo servicios internos. No habilita redirecciones ni reintentos automáticamente. Timeout de 30 s por defecto (configurable por bloque hasta 120 s) y límite de respuesta 5 MB.
-- Actualmente no hay MCP, SQLite, gRPC, subflows, ejecución paralela, scheduler, vault cifrado ni compatibilidad completa con scripts Postman.
+- Actualmente no hay MCP, SQLite, gRPC, subflows, ejecución HTTP paralela, scheduler de fechas ni compatibilidad completa con scripts Postman.
 
 [Arquitectura](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
-## Flow Editor (0.3.0)
+## Flow Editor (0.4.0)
 
 - Diagrama y lista utilizan el mismo inspector generado desde el registro de bloques. La lista permite buscar por nombre, tipo y propiedades, filtrar, seleccionar varios bloques del mismo tipo y aplicar cambios compatibles.
-- Las conexiones se configuran desde los puertos del mismo inspector en ambas vistas. La lista representa ramas y bucles, referencias a bloques compartidos y nodos desconectados. El orden visual no cambia la ejecución.
+- Las conexiones se arrastran desde puertos de salida hacia entradas; también se crean o eliminan mediante el inspector en ambas vistas. Gris/verde continuo = señal de ejecución, azul discontinuo = dato. Un cable de datos no dispara una ejecución por sí mismo. La lista representa ramas y bucles, referencias a bloques compartidos y nodos desconectados. El orden visual no cambia la ejecución.
 - Deshacer/Rehacer por sesión (50 cambios) y duplicación de bloques; una recarga externa invalida el historial local.
 - Cada flow conserva un ID estable. Las referencias recomendadas son `{{blocks.<id>.body}}`; las referencias por nombre siguen disponibles, pero cambiar el nombre puede romperlas. Un cambio de nombre no reescribe automáticamente el JavaScript ni las expresiones antiguas.
-- For Each ejecuta su puerto Body secuencialmente una vez por elemento. `{{iteration.item}}`, `{{iteration.index}}` y `{{iteration.parent}}` están disponibles dentro del bucle. Next se ejecuta una vez al terminar; la rama Body finaliza al quedar sin siguiente o llegar a Next. El bloque retorna un array con las últimas salidas de las iteraciones.
+- For Each ejecuta su puerto Each secuencialmente una vez por elemento. `{{iteration.item}}`, `{{iteration.index}}` y `{{iteration.parent}}` están disponibles dentro del bucle. Done se ejecuta una vez al terminar; la rama Each finaliza al quedar sin sucesores o alcanzar la región posterior al bucle. El bloque retorna un array con las últimas salidas de las iteraciones.
 - Variables admite set, append, increment y delete. Merge realiza consolidación declarativa mediante una expresión; no es una barrera de ejecución paralela.
 - JavaScript: `return blocks.auth.body.token;` (input, blocks, flow, env, global, collection e iteration son copias JSON). No se admiten módulos, APIs del host ni ejecución asíncrona; no ejecutar scripts de origen no confiable sin revisarlos. Los datos de contexto y resultados pueden contener credenciales.
 
@@ -125,7 +125,7 @@ nxflow flow block list Booking
 nxflow flow block add Booking --type request --name Availability --after start
 nxflow flow block update Booking Availability --property requestId --value <request-id>
 nxflow flow block update Booking Availability --property timeout --value 5000
-nxflow flow block connect Booking Availability --port next --to <block-id>
+nxflow flow block connect Booking Availability --port done --to <block-id>
 nxflow flow validate Booking
 ```
 
@@ -134,10 +134,31 @@ Para propiedades JSON de expresión, pasa su representación textual (por ejempl
 Pruebas de extremo a extremo en [test/flows.integration.test.js](test/flows.integration.test.js), con servidor HTTP local y datos ficticios. No se realizan cobros o peticiones a APIs comerciales.
 
 
-## 0.3.1 — entradas de Evaluate y exportación
+## Entradas de Evaluate y exportación
 
 En Evaluate, añade una entrada, elige una salida de un bloque anterior o una variable, y asigna un alias. Por ejemplo `body = {{blocks.<id>.body}}` y `status = {{blocks.<id>.status}}`. En JavaScript puedes escribir `return { valid: status === 200, items: body.items };` o usar `inputs.body`. En modo JSON usa `{{inputs.body}}`. Las referencias exactas conservan el tipo y los literales JSON también están soportados. Las propiedades de salida detectadas en la última ejecución se muestran como opciones adicionales.
 
 En exportación de workspace o entorno puedes elegir Sin secretos o Incluir secretos. Esta última incluye los valores secretos disponibles, incluidos los recuperados del almacén cifrado, en texto plano; no los guarda automáticamente en el workspace. El export de entorno usa el formato de variables de Postman y conserva la marca de secreto.
 
 Las conexiones del diagrama se actualizan visualmente durante el arrastre; cambiar posiciones no modifica la ejecución.
+
+## Puertos y dependencias (v3)
+
+Cada flow tiene un Start y un Done. Start admite parámetros con valores por defecto (objeto JSON) que reciben sobrescrituras de la entrada de ejecución. Los cables de ejecución admiten fan-out; un bloque se activa como máximo una vez por alcance, aunque reciba varias señales. El planificador ejecuta secuencialmente los bloques activados con todos sus datos listos; si no puede avanzar, informa las dependencias faltantes. Las ramas inactivas no ejecutan solicitudes. Done espera a los bloques activados pendientes; debes conectar todas las rutas de terminación que quieras considerar exitosas. Si necesitas un valor final inequívoco para varias ramas, conecta el puerto Result de Done explícitamente.
+
+Request detecta referencias en la URL, autenticación, body, headers y query; un cable hacia `var:<clave>` tiene prioridad durante esa petición sin modificar el environment. Done se emite al obtener respuesta HTTP, Success para 2xx y Fail para otros estados; un error de transporte solo se enruta por Fail si está conectado, y la cancelación detiene el flow. Evaluate acepta alias creados manualmente o arrastrando un cable a + Entrada. Las conexiones guardan un selector opcional de ruta (por ejemplo `access.token`) para extraer un campo; no se necesita un script para seleccionar objetos anidados.
+
+For Each tiene puertos List, Item, Index, Results y Each/Done; los datos de un bloque interno no deben salir del bucle directamente. Usa Results o Set Variable para acumularlos. Los cables externos que alimentan el cuerpo de un bucle no vacío deben estar disponibles antes de que comience. Merge sigue siendo declarativo (entradas y expresión), no una barrera implícita. Los resultados de ejecución de bloques pueden contener información sensible, incluidos datos devueltos por servidores.
+
+```bash
+nxflow flow block ports Booking Auth
+nxflow flow block update Booking Evaluate --property inputs --value '[{"name":"body","expression":"null"}]'
+nxflow flow block connect Booking Auth --port done --to Evaluate
+nxflow flow block connect Booking Auth --port body --to Evaluate --kind data --to-port input:body
+nxflow flow block connect Booking Evaluate --port result --to Availability --kind data --to-port var:token --path token
+nxflow flow connection list Booking
+nxflow flow connection delete Booking <edge-id>
+nxflow flow validate Booking
+```
+
+See [test/ports.test.js](test/ports.test.js) for integration examples.

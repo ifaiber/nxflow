@@ -31,7 +31,7 @@ test('Evaluate inputs resolve typed references and literals, support direct alia
 test('edges geometry follows source and destination, upstream sources exclude disconnected blocks',()=>{
  const f=newFlow('Geometry');const r=addBlock(f,'request','Request',f.start),ev=addBlock(f,'evaluate','Evaluate',r.id),unlinked=addBlock(f,'output','Unlinked');
  const edge=f.edges.find(e=>e.from===r.id);const before=edgeGeometry(f,edge);
- f.layout[r.id]={x:600,y:400};const moved=edgeGeometry(f,edge);assert.notEqual(moved.path,before.path);assert.match(moved.path,/^M 748 430/);
- f.layout[ev.id]={x:800,y:500};assert.match(edgeGeometry(f,edge).path,/800 530$/);
+ f.layout[r.id]={x:600,y:400};const moved=edgeGeometry(f,edge);assert.notEqual(moved.path,before.path);assert.match(moved.path,/^M 836 465/);
+ f.layout[ev.id]={x:800,y:500};assert.match(edgeGeometry(f,edge).path,/800 565$/);
  assert.deepEqual(upstreamNodes(f,ev.id).map(x=>x.id),[f.start,r.id]);assert.ok(!upstreamNodes(f,ev.id).some(x=>x.id===unlinked.id));
 });

@@ -1,4 +1,4 @@
-import {migrateFlow,validateFlow,target,defaults,inputExpression} from './flow-model.js';
+import {normalizeFlow,validateFlow,defaults,inputExpression,execEdges,reachable} from './flow-model.js';
 export const uid = () => crypto.randomUUID();
 export const request = (name='Nueva petición') => ({id:uid(),name,method:'GET',url:'',headers:[],params:[],auth:{type:'none'},body:'',bodyType:'none'});
 export const pairs = values => (values||[]).map(v=>({key:v.key??v.name??'',value:v.value??'',enabled:!(v.disabled||v.enabled===false)}));
@@ -70,7 +70,7 @@ export function prepare(r,ctx){
   if(a.type==='basic'){const bytes=new TextEncoder().encode(resolve(a.username||'',ctx)+':'+resolve(a.password||'',ctx));set('Authorization','Basic '+btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));}
   if(a.type==='apikey'){const k=String(resolve(a.key||'',ctx)),v=String(resolve(a.value||'',ctx));if(!k)throw Error('Nombre de API key requerido');if(a.in==='query')url.searchParams.set(k,v);else set(k,v);}
   let body;
-  const method=String(r.method||'GET').toUpperCase();
+  const method=String(resolve(r.method||'GET',ctx)).toUpperCase();
   if(!['GET','HEAD'].includes(method)&&r.bodyType!=='none'){
     if(r.bodyType==='json'){body=JSON.stringify(resolve(JSON.parse(r.body||'null'),ctx));if(!headers.some(h=>h[0].toLowerCase()==='content-type'))set('Content-Type','application/json');}
     else if(r.bodyType==='form'){body=new URLSearchParams(resolve(JSON.parse(r.body||'[]'),ctx).map(p=>[p.key,p.value])).toString();if(!headers.some(h=>h[0].toLowerCase()==='content-type'))set('Content-Type','application/x-www-form-urlencoded');}
@@ -87,46 +87,102 @@ export function evaluateCondition(value){
   throw Error('Condition requiere booleano o {left, op, right}');
 }
 export async function runFlow(raw,{collections=[],globals=[],environment,input={},execute,evaluateScript,onStep=()=>{},signal}){
- const flow=migrateFlow(raw),validation=validateFlow(flow,id=>!!findRequest(collections,id));if(!validation.valid)throw Error(validation.errors.join('; '));
+ const flow=normalizeFlow(raw),requestFor=id=>findRequest(collections,id)?.request,validation=validateFlow(flow,id=>!!requestFor(id),requestFor);if(!validation.valid)throw Error(validation.errors.join('; '));
+ const parameters=flow.nodes.find(n=>n.id===flow.start).properties.parameters||{};if(input&&typeof input==='object'&&!Array.isArray(input))input={...parameters,...input};
  const locals=Object.create(null),results=[];let steps=0;
  const check=()=>{if(signal?.aborted)throw Error('Ejecución cancelada');if(++steps>50000)throw Error('Flow step limit exceeded');};
  const rootBlocks=Object.create(null);
- async function chain(start,blocks,iteration,stops=new Set()){
-  let id=start,last;const visited=new Set();
-  while(id&&!stops.has(id)){
-   check();if(visited.has(id))throw Error('Ciclo no soportado');visited.add(id);
-   const n=flow.nodes.find(x=>x.id===id),p={...defaults(n.type),...n.properties};let result,next=target(flow,id);
+ const byId=new Map(flow.nodes.map(n=>[n.id,n]));
+ const incoming=new Map(flow.nodes.map(n=>[n.id,flow.edges.filter(e=>e.kind==='data'&&e.to===n.id)]));
+ const executed=new Set();
+ // Precompute cross-scope dependencies so an activated loop does not begin
+ // before independent upstream producers have emitted the data its body needs.
+ const loopDependencies=new Map();
+ for(const n of flow.nodes.filter(n=>n.type==='foreach')){
+  const outside=reachable(flow,execEdges(flow,n.id,'done').map(e=>e.to)),inside=reachable(flow,execEdges(flow,n.id,'each').map(e=>e.to),outside);
+  loopDependencies.set(n.id,flow.edges.filter(e=>e.kind==='data'&&inside.has(e.to)&&!inside.has(e.from)&&e.from!==n.id));
+ }
+
+ function portValue(edge,values){
+  const outputs=values.get(edge.from);
+  if(!outputs?.has(edge.port))return {ready:false};
+  let value=outputs.get(edge.port);
+  if(edge.path)value=at(value,edge.path);
+  if(value===undefined)throw Error('Missing value on connection: '+byId.get(edge.from).name+'.'+edge.port+(edge.path?'.'+edge.path:''));
+  return {ready:true,value:structuredClone(value)};
+ }
+ function outputPorts(n,result){
+  if(n.type==='start')return new Map([['input',result],...Object.keys(n.properties.parameters||{}).map(k=>['input:'+k,result?.[k]])]);
+  if(n.type==='request')return new Map([['response',result],...['body','status','headers','raw','duration'].map(k=>[k,result?.[k]])]);
+  if(n.type==='foreach')return new Map([['results',result]]);
+  if(['variables','getVariable'].includes(n.type))return new Map([['value',result]]);
+  return new Map([['result',result]]);
+ }
+ async function scope(starts,blocks,values,iteration,stops=new Set(),initialSignal){
+  const pending=new Map(starts.filter(n=>!stops.has(n)).map(n=>[n,initialSignal])),completed=new Set();let last,terminal;
+  const signalTo=(nodeId,port,value)=>{for(const e of execEdges(flow,nodeId,port))if(!stops.has(e.to)&&!completed.has(e.to)){
+   // Multiple execution arrivals are OR triggers, never duplicate a block in a scope.
+   pending.set(e.to,value);
+  }};
+  while(pending.size){
+   if(signal?.aborted)throw Error('Ejecución cancelada');
+   let picked;
+   for(const [id,previous] of pending){
+    const n=byId.get(id);if(n.type==='done'&&pending.size>1)continue;
+    const data=Object.create(null);let ready=true;
+    for(const edge of incoming.get(id)){const source=portValue(edge,values);if(!source.ready){ready=false;break;}data[edge.toPort]=source.value;}
+    if(ready&&n.type==='foreach'){
+     let items;try{items=Object.hasOwn(data,'list')?data.list:resolve(JSON.parse(n.properties.items??defaults(n.type).items),contextFor({globals,environment,input,blocks,locals,iteration}));}catch{}
+     if(!Array.isArray(items)||items.length>0)for(const edge of loopDependencies.get(id)||[]){if(!values.get(edge.from)?.has(edge.port)){ready=false;break;}}
+    }
+    if(ready){picked={id,n,previous,data};break;}
+   }
+   if(!picked)throw Error('Missing data dependencies for: '+[...pending.keys()].map(id=>byId.get(id).name).join(', '));
+   const {id,n,previous,data}=picked,p={...defaults(n.type),...n.properties};pending.delete(id);completed.add(id);executed.add(id);check();let result,ports=['done'];
    onStep(n,'running',undefined,iteration);
    try{
     const ctx=contextFor({globals,environment,input,blocks,locals,iteration});
     const expression=()=>resolve(JSON.parse(p.expression),ctx);
-    if(n.type==='start')result=input;
+    const linked=(key,fallback)=>Object.hasOwn(data,key)?data[key]:fallback();
+    if(n.type==='start'){result=input&&typeof input==='object'&&!Array.isArray(input)?{...p.parameters,...input}:input;ports=['start'];}
     else if(n.type==='request'){
      const found=findRequest(collections,p.requestId),scoped=contextFor({globals,environment,collection:found.collection,input,blocks,locals,iteration});
-     result=await execute(prepare({...found.request,...p.overrides,timeout:p.timeout},scoped),signal);
-    }else if(n.type==='evaluate'){
-     const inputs=Object.fromEntries(p.inputs.map(b=>[b.name,resolve(inputExpression(b.expression),ctx)]));const scoped={...ctx,inputs};if(p.mode==='javascript'){if(!evaluateScript)throw Error('JavaScript evaluator unavailable');result=await evaluateScript(p.script,scoped,signal);}else result=resolve(JSON.parse(p.expression),scoped);
-    }else if(n.type==='condition'){result=evaluateCondition(expression());next=target(flow,id,result?'true':'false');}
+     for(const [name,value] of Object.entries(data))if(name.startsWith('var:'))Object.defineProperty(scoped,name.slice(4),{value,enumerable:true,configurable:true,writable:true});
+     const prepared=prepare({...found.request,...p.overrides,timeout:p.timeout},scoped);
+     try{result=await execute(prepared,signal);}
+     catch(error){if(signal?.aborted||!execEdges(flow,id,'fail').length)throw error;result={error:error.message,status:null,body:null,headers:{}};ports=['fail'];}
+     if(ports[0]!=='fail')ports=['done',result.status>=200&&result.status<300?'success':'fail'];
+    }else if(n.type==='evaluate'||n.type==='merge'){
+     const inputs=Object.fromEntries(p.inputs.map(b=>[b.name,linked('input:'+b.name,()=>resolve(inputExpression(b.expression),ctx))]));const scoped={...ctx,inputs};
+     try{if(n.type==='evaluate'&&p.mode==='javascript'){if(!evaluateScript)throw Error('JavaScript evaluator unavailable');result=await evaluateScript(p.script,scoped,signal);}else result=resolve(JSON.parse(p.expression),scoped);}
+     catch(error){if(n.type!=='evaluate'||signal?.aborted||!execEdges(flow,id,'error').length)throw error;result={error:error.message};ports=['error'];}
+    }else if(n.type==='condition'){result=evaluateCondition(linked('condition',expression));ports=[result?'true':'false'];}
     else if(n.type==='variables'){
-     const value=expression();if(p.operation==='delete'){if(!Array.isArray(value)||value.some(x=>typeof x!=='string'))throw Error('Delete requires an array of names');for(const k of value)delete locals[k];result=value;}
+     const value=linked('value',expression);if(p.operation==='delete'){if(!Array.isArray(value)||value.some(x=>typeof x!=='string'))throw Error('Delete requires an array of names');for(const k of value)delete locals[k];result=value;}
      else{if(!value||Array.isArray(value)||typeof value!=='object')throw Error('Variables requiere un objeto JSON');for(const [k,v] of Object.entries(value)){
       if(['__proto__','constructor','prototype'].includes(k))throw Error('Invalid variable name');
       if(p.operation==='append'){const previous=locals[k]??[];if(!Array.isArray(previous))throw Error('Append requires array');locals[k]=[...previous,...(Array.isArray(v)?v:[v])];}
       else if(p.operation==='increment'){const previous=locals[k]??0;if(typeof v!=='number'||typeof previous!=='number')throw Error('Increment requires numbers');locals[k]=previous+v;}
       else locals[k]=v;
      }result=structuredClone(locals);}
-    }else if(n.type==='foreach'){
-     const items=resolve(JSON.parse(p.items),ctx);if(!Array.isArray(items))throw Error('For Each requires an array');if(items.length>p.maxItems)throw Error('For Each item limit exceeded');
-     result=[];const body=target(flow,id,'body'),boundary=new Set(stops);if(next)boundary.add(next);
-     for(const [index,item] of items.entries()){check();const iter={item,index,...(iteration?{parent:iteration}:{})};const scoped=Object.assign(Object.create(null),blocks);const output=await chain(body,scoped,iter,boundary);result.push(output??null);}
-    }else if(n.type==='output'||n.type==='merge')result=expression();
+    }else if(n.type==='getVariable'){if(!Object.hasOwn(locals,p.key))throw Error('Variable no definida: '+p.key);result=locals[p.key];}
+    else if(n.type==='foreach'){
+     const items=linked('list',()=>resolve(JSON.parse(p.items),ctx));if(!Array.isArray(items))throw Error('For Each requires an array');if(items.length>p.maxItems)throw Error('For Each item limit exceeded');
+     result=[];const after=execEdges(flow,id,'done').map(e=>e.to),boundary=new Set([...stops,...reachable(flow,after)]);boundary.add(flow.nodes.find(n=>n.type==='done').id);
+     for(const [index,item] of items.entries()){check();const iter={item,index,...(iteration?{parent:iteration}:{})};const scoped=Object.assign(Object.create(null),blocks),childValues=new Map(values);childValues.set(id,new Map([['item',item],['index',index]]));const child=await scope(execEdges(flow,id,'each').map(e=>e.to),scoped,childValues,iter,boundary,item);result.push(child??null);}
+    }else if(n.type==='output')result=linked('value',expression);
+    else if(n.type==='done'){result=linked('result',()=>previous);ports=[];terminal=true;}
     else throw Error('Unsupported block '+n.type);
+    if(signal?.aborted)throw Error('Ejecución cancelada');
     blocks[n.id]=result;if(n.name!==n.id&&!flow.nodes.some(x=>x.id===n.name))blocks[n.name]=result;
-    last=result;results.push({id:n.id,name:n.name,type:n.type,result,...(iteration?{iteration:iteration.index}:{})});onStep(n,'done',result,iteration);
+    values.set(id,outputPorts(n,result));last=result;results.push({id:n.id,name:n.name,type:n.type,result,...(iteration?{iteration:iteration.index}:{})});onStep(n,'done',result,iteration);
+    for(const port of ports)signalTo(id,port,result);
    }catch(e){onStep(n,'error',e.message,iteration);throw e;}
-   id=next;
   }
+  if(!iteration&&!terminal)throw Error('Flow ended without reaching Done');
   return last;
  }
- await chain(flow.start,rootBlocks,undefined);return results;
+ await scope([flow.start],rootBlocks,new Map(),undefined);
+ for(const n of flow.nodes)if(!executed.has(n.id))onStep(n,'skipped',undefined);
+ return results;
 }

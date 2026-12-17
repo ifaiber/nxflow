@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+- Nuevo esquema v3 sin compatibilidad ni migración de Flows antiguos.
+- Start y Done explícitos; señales de ejecución y cables de datos con puertos y selección de rutas.
+- Planificador por dependencias y ramas con fan-out, bucles aislados y manejo de errores.
+- Editor con arrastre de puertos, entradas dinámicas de Request/Evaluate, conexiones editables en lista y CLI.
+- Pruebas integrales de HTTP, dependencias, CLI y arrastre de puertos.
+
 ## 0.3.2
 - Almacén local cifrado de secretos mediante Electron safeStorage, separado del workspace.
 - Recuperación automática al abrir, persistencia de ediciones y eliminación de valores, sin fallback a texto plano.

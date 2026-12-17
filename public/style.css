@@ -3,3 +3,24 @@
 html[data-theme=light]{color-scheme:light;background:#f4f7f8;color:#213139;--panel:#fff;--border:#c9d5d9;--muted:#5a6e77;--accent:#087d6b}html[data-theme=light] header,html[data-theme=light] aside,html[data-theme=light] .inspector{background:#fff}html[data-theme=light] input,html[data-theme=light] textarea,html[data-theme=light] select{background:#fff;color:#203d38}html[data-theme=light] .response,html[data-theme=light] .canvas-scroll{background:#eef3f4}html[data-theme=light] pre{color:#204d45}html[data-theme=light] .node{background:#fff;color:#203439;border-color:#9ab1b5}html[data-theme=light] .node small{color:#087d6b}html[data-theme=light] .canvas{background-image:radial-gradient(#bac8cc 1px,transparent 1px)}html[data-theme=light] .empty h2{color:#203439}html[data-theme=light] .outline,html[data-theme=light] .icon,html[data-theme=light] .folder,html[data-theme=light] .field{color:#425a60}html[data-theme=light] .tree-item.selected,html[data-theme=light] nav .active{background:#d9eee9;color:#096d5e}html[data-theme=light] button:hover{background:#dce9e7}html[data-theme=light] .primary{background:#71d9bd;color:#072d26}html[data-theme=light] .notice{background:#fff3d5;color:#684c12}
 .flow-toolbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.flow-toolbar .active{background:#254b43;color:var(--accent)}.flow-grid{grid-template-columns:minmax(0,1fr) 320px}.block-list{padding:14px;min-height:390px;max-height:650px;overflow:auto;background:var(--panel)}.list-tools,.bulk-tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}.list-tools input{flex:1}.block-row{display:flex;align-items:center;border:1px solid var(--border);border-radius:7px;margin-bottom:7px;padding:4px 8px;min-width:0;gap:6px}.block-row.active{border-color:var(--accent);background:#66d4b512}.block-select{display:grid;text-align:left;flex:1;min-width:0;padding:8px;gap:4px}.block-select small{color:var(--accent);font-size:11px}.block-select span{font:11px/1.5 ui-monospace,monospace;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.block-row input{accent-color:#65dbc1}.bulk-tools{padding:10px;border:1px solid var(--border);border-radius:7px}.bulk-tools input{flex:1}.inspector small{overflow-wrap:anywhere}.flow-toolbar button:disabled{opacity:.35;cursor:not-allowed}@media(max-width:850px){.flow-grid{grid-template-columns:1fr}}
 .bindings-editor{display:grid;gap:8px;border:1px solid var(--border);border-radius:9px;padding:10px}.binding-title{display:flex;gap:8px;align-items:center;justify-content:space-between}.binding-title .field{flex:1;min-width:0}.bindings-editor p{font-size:11px;margin:0}.binding-row{display:grid;gap:7px;background:#718b8610;border:1px solid var(--border);border-radius:7px;padding:8px}.binding-row select{width:100%}.export-actions{flex-wrap:wrap}
+/* Port-driven flow editor */
+.flow-grid{grid-template-columns:minmax(0,1fr) 285px}
+.node{width:236px;padding:0;min-height:100px;border-width:1px}
+.node.active{border-width:1px;outline:2px solid var(--accent);outline-offset:2px}
+.node-heading{height:48px;padding:8px 12px;border-bottom:1px solid var(--border);overflow:hidden}
+.flow-port{position:absolute;display:flex;align-items:center;gap:6px;max-width:115px;height:24px;padding:0 4px;border-radius:4px;font-size:11px;line-height:24px;white-space:nowrap;color:inherit;cursor:crosshair;touch-action:none}
+.flow-port span:last-child{overflow:hidden;text-overflow:ellipsis}
+.flow-port.inputs{left:-6px}
+.flow-port.outputs{right:-6px;flex-direction:row-reverse}
+.port-dot{width:11px;height:11px;flex:0 0 11px;background:#65b9ac;border:2px solid #20343d;border-radius:2px}
+.flow-port.data .port-dot{background:#6aa9f8;border-radius:50%}
+.flow-port:hover{background:var(--panel);outline:1px solid var(--accent)}
+.wire-legend{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;padding:0 3px 12px}
+.wire-key{display:inline-block;width:22px;min-width:22px;height:0;border-top:2px solid #64b9ab}
+.wire-key.data{border-top:2px dashed #6aa9f8}
+.connection-row{display:grid;grid-template-columns:22px minmax(0,1fr) 24px;gap:5px;align-items:center;font-size:11px;overflow-wrap:anywhere;border:1px solid var(--border);padding:5px;border-radius:5px}
+.connection-row .path-field{grid-column:1/-1}
+.connection-row input{width:100%}
+.node.skipped{opacity:.55}
+@media(max-width:850px){.flow-grid{grid-template-columns:1fr}}
+.flow-port.compatible{outline:1px solid var(--accent);background:var(--panel)}

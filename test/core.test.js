@@ -27,5 +27,5 @@ test('flow executes collection request, condition and typed output',async()=>{
  assert.equal(result.at(-1).result,'abc');assert.equal(result.length,4);assert.equal(evaluateCondition({op:'eq',left:1,right:'1'}),false);
 });
 test('cycles fail instead of running indefinitely',async()=>{
- await assert.rejects(runFlow({start:'s',nodes:[{id:'s',name:'s',type:'start',next:'s'}]},{collections:[],execute:async()=>{}}),/Ciclo/);
+ await assert.rejects(runFlow({start:'s',nodes:[{id:'s',name:'s',type:'start',next:'a'},{id:'a',name:'a',type:'output',expression:'null',next:'b'},{id:'b',name:'b',type:'output',expression:'null',next:'a'}]},{collections:[],execute:async()=>{}}),/Ciclo/);
 });

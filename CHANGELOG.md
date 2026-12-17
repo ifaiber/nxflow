@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+- Modelo de Flow v2 con nodos, propiedades, conexiones y layout separados; migración de v1.
+- Diagrama y lista jerárquica sincronizados, inspector común, búsqueda, filtros, edición masiva, duplicación y Undo/Redo.
+- Registro de bloques y comandos CLI para edición individual.
+- For Each secuencial y anidado, Merge declarativo, operaciones sobre variables, Evaluate JavaScript aislado y timeout configurable.
+- Pruebas integrales HTTP, CLI, migración, errores, cancelación y renderer simulado.
+
 ## 0.2.0
 - NXFlow Desktop con Electron y selección nativa de carpeta para workspaces.
 - Persistencia de colecciones, entornos y flows en JSON independientes; revisión y lock.

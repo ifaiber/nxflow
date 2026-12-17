@@ -18,6 +18,16 @@ test('desktop renderer reads workspace, persists new flow, preferences and exter
   assert.match(window.document.body.textContent,/Team/);
   window.document.querySelector('[data-action="page"][data-id="flows"]').click();click('new-flow');await wait();
   assert.equal(loadWorkspace(dir).model.flows.length,1);
+  window.document.querySelector('[data-action="add-node"][data-id="evaluate"]').click();await wait();
+  click('view-list');await wait();
+  const evalRow=window.document.querySelector('.block-row.active');assert.ok(evalRow.textContent.includes('Evaluate'));
+  const name=window.document.querySelector('[data-field="node.name"]');name.value='Agent transform';name.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
+  assert.equal(loadWorkspace(dir).model.flows[0].nodes[1].name,'Agent transform');
+  click('view-diagram');assert.match(window.document.querySelector('.node.active').textContent,/Agent transform/);
+  click('undo');await wait();assert.equal(loadWorkspace(dir).model.flows[0].nodes[1].name,'evaluate1');
+  click('redo');await wait();assert.equal(loadWorkspace(dir).model.flows[0].nodes[1].name,'Agent transform');
+  click('view-list');
+  const text=window.document.querySelector('[data-field="blockSearch"]');text.value='Agent transform';text.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(window.document.querySelectorAll('.block-row').length,1);
   click('settings');const lang=window.document.querySelector('[data-field="settings.language"]');lang.value='en';lang.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
   assert.match(window.document.body.textContent,/Global settings/);assert.equal(getSettings().language,'en');
   const theme=window.document.querySelector('[data-field="settings.theme"]');theme.value='light';theme.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();

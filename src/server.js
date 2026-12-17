@@ -1,3 +1,4 @@
+import {evaluateScript} from './evaluate.js';
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -12,7 +13,7 @@ export async function sendRequest(p,signal){
   const headers=new Headers();
   for(const [k,v] of p.headers||[]){if(forbidden.test(k))throw Error('Header reservado: '+k);headers.append(k,v);}
   const start=performance.now();
-  const response=await fetch(url,{method:p.method,headers,body:['GET','HEAD'].includes(p.method)?undefined:p.body,redirect:'manual',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000)});
+  const response=await fetch(url,{method:p.method,headers,body:['GET','HEAD'].includes(p.method)?undefined:p.body,redirect:'manual',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(Math.max(1,Math.min(120000,Number.isInteger(p.timeout)?p.timeout:30000)))]):AbortSignal.timeout(Math.max(1,Math.min(120000,Number.isInteger(p.timeout)?p.timeout:30000)))});
   let size=0;const chunks=[];
   if(response.body)for await(const part of response.body){size+=part.length;if(size>5*1024*1024)throw Error('Respuesta excede 5 MB');chunks.push(part);}
   const raw=Buffer.concat(chunks).toString('utf8');let body;try{body=JSON.parse(raw);}catch{body=raw;}
@@ -26,14 +27,14 @@ export function createServer({allowRequests=true}={}){
     const host=req.headers.host;
     if(!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host||''))return json(403,{error:'Host no permitido'});
     if(req.headers.origin&&req.headers.origin!=='http://'+host)return json(403,{error:'Origen no permitido'});
-    if(allowRequests&&req.url==='/api/request'&&req.method==='POST'){
+    if(allowRequests&&['/api/request','/api/evaluate'].includes(req.url)&&req.method==='POST'){
       if(req.headers['x-nxflow']!=='local'||!req.headers['content-type']?.startsWith('application/json'))return json(403,{error:'Solicitud local requerida'});
       try{let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size>2*1024*1024)return json(413,{error:'Petición excede 2 MB'});chunks.push(c);}
         const controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});
-        return json(200,await sendRequest(JSON.parse(Buffer.concat(chunks).toString()),controller.signal));
+        const data=JSON.parse(Buffer.concat(chunks).toString());return json(200,req.url==='/api/evaluate'?{result:await evaluateScript(data.script,data.scope,controller.signal)}:await sendRequest(data,controller.signal));
       }catch(e){return json(400,{error:e.message});}
     }
-    const files={'/':'index.html','/app.js':'app.js','/core.js':'core.js','/style.css':'style.css','/desktop.js':'desktop.js','/i18n.js':'i18n.js'};
+    const files={'/':'index.html','/app.js':'app.js','/core.js':'core.js','/flow-model.js':'flow-model.js','/style.css':'style.css','/desktop.js':'desktop.js','/i18n.js':'i18n.js'};
     const file=files[req.url];if(req.method!=='GET'||!file)return json(404,{error:'No encontrado'});
     try{const data=await readFile(new URL('../public/'+file,import.meta.url));res.writeHead(200,{'Content-Type':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html; charset=utf-8'});res.end(data);}catch{json(500,{error:'Archivo no disponible'});}
   });

@@ -1,3 +1,4 @@
+import {evaluateScript} from '../../src/evaluate.js';
 import {app,BrowserWindow,dialog,ipcMain} from 'electron';
 import {fileURLToPath} from 'node:url';
 import {createServer,sendRequest} from '../../src/server.js';
@@ -21,6 +22,7 @@ function setup(){
  handle('workspace:save',(revision,model)=>{if(!activePath)throw Error('No workspace selected');return saveWorkspace(activePath,revision,model);});
  handle('workspace:close',()=>{activePath=null;return closeWorkspace();});
  handle('request:run',async(id,data)=>{if(!activePath)throw Error('No workspace selected');if(typeof id!=='string'||controllers.has(id))throw Error('Invalid execution ID');const controller=new AbortController();controllers.set(id,controller);try{return await sendRequest(data,controller.signal);}finally{controllers.delete(id);}});
+ handle('flow:evaluate',(script,scope)=>{if(!activePath)throw Error('No workspace selected');return evaluateScript(script,scope);});
  handle('request:cancel',id=>controllers.get(id)?.abort());
 }
 if(!app.requestSingleInstanceLock()){app.quit();}else{

@@ -1,4 +1,4 @@
-# NXFlow — v0.2.0
+# NXFlow — v0.3.0
 
 API development & automation platform: aplicación de escritorio, cliente HTTP, colecciones, entornos, editor visual de flows y CLI para personas y agentes.
 
@@ -89,15 +89,15 @@ nxflow flow create "Booking"
 nxflow flow validate "Booking"
 ```
 
-Los cambios del agente quedan guardados y aparecen en la interfaz. Usa IDs en lugar de nombres cuando estos sean ambiguos. Los flows se pueden importar o actualizar con un JSON que contenga `id`, `name`, `start` y `nodes` (exporta uno existente como referencia). No se ejecuta ninguna petición al crear/importar. `flow validate` revisa estructura y referencias; `request run --dry-run` resuelve parámetros sin enviar tráfico, `flow run --dry-run` solo valida el grafo.
+Los cambios del agente quedan guardados y aparecen en la interfaz. Usa IDs en lugar de nombres cuando estos sean ambiguos. Los flows se pueden importar o actualizar con un JSON de esquema 2 (exporta uno existente como referencia). Los flows 0.2.0 se migran al leer; la siguiente escritura los guarda en el formato nuevo. No se ejecuta ninguna petición al crear/importar. `flow validate` revisa estructura y referencias; `request run --dry-run` resuelve parámetros sin enviar tráfico, `flow run --dry-run` solo valida el grafo.
 
 ## Cliente y flows
 
 - HTTP/HTTPS, headers, query, JSON, XML/raw, form URL-encoded, autenticación Bearer, Basic y API Key.
 - Importación Postman Collection v2.1, entornos y globals; scripts, OAuth2 y otros formatos no soportados generan advertencias.
-- Bloques Start, Request (petición guardada y overrides), Evaluate, Condition, Variables y Output.
+- Bloques Start, Request (petición guardada, overrides y timeout), Evaluate, Condition, Variables, For Each, Merge y Output.
 - `{{variable}}`, `{{env.baseUrl}}`, `{{blocks.auth.body.token}}`, `{{input.amount}}`; las referencias exactas conservan tipo JSON.
-- Condition admite booleanos u objetos left/op/right (eq, ne, gt, gte, lt, lte, exists). Evaluate es declarativo, no ejecuta JavaScript.
+- Condition admite booleanos u objetos left/op/right (eq, ne, gt, gte, lt, lte, exists). Evaluate admite JSON declarativo y JavaScript síncrono aislado en QuickJS (WASM), con límites de 1 s, 32 MB y sin APIs de Node, navegador o red.
 - El cliente web legado se puede ejecutar con `npm run web`, separado del workspace de escritorio. Para migrar datos antiguos, exporta su workspace e impórtalo en el nuevo.
 
 ## Seguridad y concurrencia
@@ -105,7 +105,30 @@ Los cambios del agente quedan guardados y aparecen en la interfaz. Usa IDs en lu
 - Cada archivo se escribe mediante reemplazo atómico. Un lock exclusivo y hash de revisión protegen las escrituras del CLI y el escritorio de sobrescrituras simultáneas. No es una transacción multiarchivo: evita editar directamente durante un guardado. Si queda un lock tras un cierre anormal, verifica que no exista un escritor antes de eliminarlo.
 - Las variables marcadas secretas no se guardan en disco. En la GUI se introducen durante la sesión; el CLI las recibe por variables de proceso, por ejemplo `NXFLOW_SECRET_TOKEN` para una variable llamada `token`. No pasar valores secretos como argumentos ni guardar credenciales directamente en cuerpos/headers/auth. Los secretos aún no tienen vault persistente; las respuestas de las APIs pueden contener información confidencial.
 - Electron usa sandbox, aislamiento de contexto, IPC limitado y bloqueo de navegación externa. El servidor estático escucha solo en loopback; en escritorio no ofrece un endpoint HTTP de ejecución.
-- El runner es para uso local autorizado, incluyendo servicios internos. No habilita redirecciones ni reintentos automáticamente. Timeout de 30 s y límite de respuesta 5 MB.
+- El runner es para uso local autorizado, incluyendo servicios internos. No habilita redirecciones ni reintentos automáticamente. Timeout de 30 s por defecto (configurable por bloque hasta 120 s) y límite de respuesta 5 MB.
 - Actualmente no hay MCP, SQLite, gRPC, subflows, ejecución paralela, scheduler, vault cifrado ni compatibilidad completa con scripts Postman.
 
 [Arquitectura](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
+
+## Flow Editor (0.3.0)
+
+- Diagrama y lista utilizan el mismo inspector generado desde el registro de bloques. La lista permite buscar por nombre, tipo y propiedades, filtrar, seleccionar varios bloques del mismo tipo y aplicar cambios compatibles.
+- Las conexiones se configuran desde los puertos del mismo inspector en ambas vistas. La lista representa ramas y bucles, referencias a bloques compartidos y nodos desconectados. El orden visual no cambia la ejecución.
+- Deshacer/Rehacer por sesión (50 cambios) y duplicación de bloques; una recarga externa invalida el historial local.
+- Cada flow conserva un ID estable. Las referencias recomendadas son `{{blocks.<id>.body}}`; las referencias por nombre siguen disponibles, pero cambiar el nombre puede romperlas. Un cambio de nombre no reescribe automáticamente el JavaScript ni las expresiones antiguas.
+- For Each ejecuta su puerto Body secuencialmente una vez por elemento. `{{iteration.item}}`, `{{iteration.index}}` y `{{iteration.parent}}` están disponibles dentro del bucle. Next se ejecuta una vez al terminar; la rama Body finaliza al quedar sin siguiente o llegar a Next. El bloque retorna un array con las últimas salidas de las iteraciones.
+- Variables admite set, append, increment y delete. Merge realiza consolidación declarativa mediante una expresión; no es una barrera de ejecución paralela.
+- JavaScript: `return blocks.auth.body.token;` (input, blocks, flow, env, global, collection e iteration son copias JSON). No se admiten módulos, APIs del host ni ejecución asíncrona; no ejecutar scripts de origen no confiable sin revisarlos. Los datos de contexto y resultados pueden contener credenciales.
+
+```bash
+nxflow flow block list Booking
+nxflow flow block add Booking --type request --name Availability --after start
+nxflow flow block update Booking Availability --property requestId --value <request-id>
+nxflow flow block update Booking Availability --property timeout --value 5000
+nxflow flow block connect Booking Availability --port next --to <block-id>
+nxflow flow validate Booking
+```
+
+Para propiedades JSON de expresión, pasa su representación textual (por ejemplo `--value '{"a":1}'`); para número y objeto el CLI analiza JSON. Usa IDs para evitar referencias ambiguas.
+
+Pruebas de extremo a extremo en [test/flows.integration.test.js](test/flows.integration.test.js), con servidor HTTP local y datos ficticios. No se realizan cobros o peticiones a APIs comerciales.

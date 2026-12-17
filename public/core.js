@@ -1,3 +1,4 @@
+import {migrateFlow,validateFlow,target,defaults} from './flow-model.js';
 export const uid = () => crypto.randomUUID();
 export const request = (name='Nueva petición') => ({id:uid(),name,method:'GET',url:'',headers:[],params:[],auth:{type:'none'},body:'',bodyType:'none'});
 export const pairs = values => (values||[]).map(v=>({key:v.key??v.name??'',value:v.value??'',enabled:!(v.disabled||v.enabled===false)}));
@@ -54,9 +55,9 @@ export function findRequest(collections,id){
   function walk(items,c){for(const item of items){if(item.id===id&&!item.items)return {request:item,collection:c};if(item.items){const found=walk(item.items,c);if(found)return found;}}}
   for(const c of collections){const found=walk(c.items,c);if(found)return found;}
 }
-export function contextFor({globals=[],environment,collection,input={},blocks={},locals={}}={}){
+export function contextFor({globals=[],environment,collection,input={},blocks={},locals={},iteration}={}){
   const g=vars(globals), c=vars(collection?.variables),e=vars(environment?.variables);
-  return {...g,...c,...e,...locals,global:g,collection:c,env:e,input,blocks,flow:locals};
+  return {...g,...c,...e,...locals,global:g,collection:c,env:e,input,blocks,flow:locals,iteration};
 }
 export function prepare(r,ctx){
   if(r.auth?.type==='unsupported'||r.bodyType==='unsupported')throw Error('Configuración importada no soportada; edítala antes de ejecutar.');
@@ -75,7 +76,7 @@ export function prepare(r,ctx){
     else if(r.bodyType==='form'){body=new URLSearchParams(resolve(JSON.parse(r.body||'[]'),ctx).map(p=>[p.key,p.value])).toString();if(!headers.some(h=>h[0].toLowerCase()==='content-type'))set('Content-Type','application/x-www-form-urlencoded');}
     else body=String(resolve(r.body||'',ctx));
   }
-  return {url:url.href,method,headers,body};
+  return {url:url.href,method,headers,body,timeout:r.timeout??30000};
 }
 export function evaluateCondition(value){
   if(typeof value==='boolean')return value;
@@ -85,29 +86,47 @@ export function evaluateCondition(value){
   }
   throw Error('Condition requiere booleano o {left, op, right}');
 }
-export async function runFlow(flow,{collections,globals,environment,input={},execute,onStep=()=>{},signal}){
-  const blocks=Object.create(null),locals=Object.create(null),visited=new Set();
-  let id=flow.start;const results=[];
-  while(id){
-    if(signal?.aborted)throw Error('Ejecución cancelada');
-    if(visited.has(id))throw Error('Ciclo no soportado');visited.add(id);
-    const n=flow.nodes.find(x=>x.id===id);if(!n)throw Error('Bloque inexistente: '+id);
-    onStep(n,'running');let result,next=n.next;
-    try{
-      const ctx=contextFor({globals,environment,input,blocks,locals});
-      if(n.type==='start')result=input;
-      else if(n.type==='request'){
-        const found=findRequest(collections,n.requestId);if(!found)throw Error('Selecciona una petición existente');
-        const scoped=contextFor({globals,environment,collection:found.collection,input,blocks,locals});
-        result=await execute(prepare({...found.request,...(n.overrides||{})},scoped),signal);
-      }else if(n.type==='evaluate')result=resolve(JSON.parse(n.expression||'null'),ctx);
-      else if(n.type==='variables'){result=resolve(JSON.parse(n.expression||'{}'),ctx);if(!result||Array.isArray(result)||typeof result!=='object')throw Error('Variables requiere un objeto JSON');Object.assign(locals,result);}
-      else if(n.type==='condition'){const v=resolve(JSON.parse(n.expression||'false'),ctx);result=evaluateCondition(v);next=result?n.next:n.otherwise;}
-      else if(n.type==='output')result=resolve(JSON.parse(n.expression||'null'),ctx);
-      else throw Error('Tipo no soportado: '+n.type);
-      blocks[n.name||n.id]=result;results.push({id:n.id,name:n.name,type:n.type,result});onStep(n,'done',result);
-    }catch(e){onStep(n,'error',e.message);throw e;}
-    id=next;
+export async function runFlow(raw,{collections=[],globals=[],environment,input={},execute,evaluateScript,onStep=()=>{},signal}){
+ const flow=migrateFlow(raw),validation=validateFlow(flow,id=>!!findRequest(collections,id));if(!validation.valid)throw Error(validation.errors.join('; '));
+ const locals=Object.create(null),results=[];let steps=0;
+ const check=()=>{if(signal?.aborted)throw Error('Ejecución cancelada');if(++steps>50000)throw Error('Flow step limit exceeded');};
+ const rootBlocks=Object.create(null);
+ async function chain(start,blocks,iteration,stops=new Set()){
+  let id=start,last;const visited=new Set();
+  while(id&&!stops.has(id)){
+   check();if(visited.has(id))throw Error('Ciclo no soportado');visited.add(id);
+   const n=flow.nodes.find(x=>x.id===id),p={...defaults(n.type),...n.properties};let result,next=target(flow,id);
+   onStep(n,'running',undefined,iteration);
+   try{
+    const ctx=contextFor({globals,environment,input,blocks,locals,iteration});
+    const expression=()=>resolve(JSON.parse(p.expression),ctx);
+    if(n.type==='start')result=input;
+    else if(n.type==='request'){
+     const found=findRequest(collections,p.requestId),scoped=contextFor({globals,environment,collection:found.collection,input,blocks,locals,iteration});
+     result=await execute(prepare({...found.request,...p.overrides,timeout:p.timeout},scoped),signal);
+    }else if(n.type==='evaluate'){
+     if(p.mode==='javascript'){if(!evaluateScript)throw Error('JavaScript evaluator unavailable');result=await evaluateScript(p.script,ctx,signal);}else result=expression();
+    }else if(n.type==='condition'){result=evaluateCondition(expression());next=target(flow,id,result?'true':'false');}
+    else if(n.type==='variables'){
+     const value=expression();if(p.operation==='delete'){if(!Array.isArray(value)||value.some(x=>typeof x!=='string'))throw Error('Delete requires an array of names');for(const k of value)delete locals[k];result=value;}
+     else{if(!value||Array.isArray(value)||typeof value!=='object')throw Error('Variables requiere un objeto JSON');for(const [k,v] of Object.entries(value)){
+      if(['__proto__','constructor','prototype'].includes(k))throw Error('Invalid variable name');
+      if(p.operation==='append'){const previous=locals[k]??[];if(!Array.isArray(previous))throw Error('Append requires array');locals[k]=[...previous,...(Array.isArray(v)?v:[v])];}
+      else if(p.operation==='increment'){const previous=locals[k]??0;if(typeof v!=='number'||typeof previous!=='number')throw Error('Increment requires numbers');locals[k]=previous+v;}
+      else locals[k]=v;
+     }result=structuredClone(locals);}
+    }else if(n.type==='foreach'){
+     const items=resolve(JSON.parse(p.items),ctx);if(!Array.isArray(items))throw Error('For Each requires an array');if(items.length>p.maxItems)throw Error('For Each item limit exceeded');
+     result=[];const body=target(flow,id,'body'),boundary=new Set(stops);if(next)boundary.add(next);
+     for(const [index,item] of items.entries()){check();const iter={item,index,...(iteration?{parent:iteration}:{})};const scoped=Object.assign(Object.create(null),blocks);const output=await chain(body,scoped,iter,boundary);result.push(output??null);}
+    }else if(n.type==='output'||n.type==='merge')result=expression();
+    else throw Error('Unsupported block '+n.type);
+    blocks[n.id]=result;if(n.name!==n.id&&!flow.nodes.some(x=>x.id===n.name))blocks[n.name]=result;
+    last=result;results.push({id:n.id,name:n.name,type:n.type,result,...(iteration?{iteration:iteration.index}:{})});onStep(n,'done',result,iteration);
+   }catch(e){onStep(n,'error',e.message,iteration);throw e;}
+   id=next;
   }
-  return results;
+  return last;
+ }
+ await chain(flow.start,rootBlocks,undefined);return results;
 }

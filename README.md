@@ -1,4 +1,4 @@
-# NXFlow — v0.5.0
+# NXFlow — v0.6.0
 
 API development & automation platform: aplicación de escritorio, cliente HTTP, colecciones, entornos, editor visual de flows y CLI para personas y agentes.
 
@@ -45,7 +45,7 @@ La configuración global (idioma español/inglés, tema oscuro/claro/sistema, wo
 - macOS: `~/Library/Application Support/NXFlow/settings.json`.
 - Linux: `${XDG_CONFIG_HOME:-~/.config}/nxflow/settings.json`.
 
-Para pruebas o perfiles aislados, establece `NXFLOW_CONFIG_DIR`. El directorio .nxflow se reserva para metadatos/historial futuros; no hay SQLite ni historial persistente en esta versión.
+Para pruebas o perfiles aislados, establece `NXFLOW_CONFIG_DIR`. El directorio .nxflow se reserva para metadatos futuros. Los últimos 30 resúmenes de ejecución se guardan en los archivos de los flows. No hay SQLite.
 
 ## CLI
 
@@ -106,14 +106,14 @@ Los cambios del agente quedan guardados y aparecen en la interfaz. Usa IDs en lu
 - Las variables marcadas secretas se guardan cifradas en la aplicación de escritorio, fuera del workspace, en `secrets/*.vault` dentro de la carpeta local de configuración (Windows: `%APPDATA%\NXFlow`). Se recuperan automáticamente al abrir el workspace con la misma cuenta del sistema y ruta. Electron safeStorage usa DPAPI en Windows, Keychain en macOS y un llavero de sistema en Linux (se rechaza el fallback inseguro). Los archivos del workspace conservan únicamente la marca de secreto y un valor vacío; el CLI independiente sigue recibiendo secretos por variables de proceso, por ejemplo `NXFLOW_SECRET_TOKEN`. No pasar valores secretos como argumentos ni guardar credenciales directamente en cuerpos/headers/auth. Los resultados de las APIs pueden contener información confidencial. El vault no protege contra aplicaciones maliciosas ejecutadas con la misma cuenta de Windows; no se sincroniza con Git ni se traslada automáticamente a otra ruta o equipo.
 - Electron usa sandbox, aislamiento de contexto, IPC limitado y bloqueo de navegación externa. El servidor estático escucha solo en loopback; en escritorio no ofrece un endpoint HTTP de ejecución.
 - El runner es para uso local autorizado, incluyendo servicios internos. No habilita redirecciones ni reintentos automáticamente. Timeout de 30 s por defecto (configurable por bloque hasta 120 s) y límite de respuesta 5 MB.
-- Actualmente no hay MCP, SQLite, gRPC, subflows, ejecución HTTP paralela, scheduler de fechas ni compatibilidad completa con scripts Postman.
+- Actualmente no hay MCP, SQLite, gRPC, ejecución HTTP paralela, scheduler de fechas ni compatibilidad completa con scripts Postman.
 
 [Arquitectura](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
 ## Flow Editor (0.4.0)
 
 - Diagrama y lista utilizan el mismo inspector generado desde el registro de bloques. La lista permite buscar por nombre, tipo y propiedades, filtrar, seleccionar varios bloques del mismo tipo y aplicar cambios compatibles.
-- Las conexiones se arrastran desde puertos de salida hacia entradas; también se crean o eliminan mediante el inspector en ambas vistas. Gris/verde continuo = señal de ejecución, azul discontinuo = dato. Un cable de datos no dispara una ejecución por sí mismo. La lista representa ramas y bucles, referencias a bloques compartidos y nodos desconectados. El orden visual no cambia la ejecución.
+- Las conexiones se arrastran desde puertos de salida hacia entradas; también se crean o eliminan mediante el inspector en ambas vistas. Gris/verde continuo = señal de ejecución, azul discontinuo = dato. Los cables de datos activan bloques puros o de transformación sin disparador explícito; Request y Flow requieren señales de ejecución. La lista representa ramas y bucles, referencias a bloques compartidos y nodos desconectados. El orden visual no cambia la ejecución.
 - Deshacer/Rehacer por sesión (50 cambios) y duplicación de bloques; una recarga externa invalida el historial local.
 - Cada flow conserva un ID estable. Las referencias recomendadas son `{{blocks.<id>.body}}`; las referencias por nombre siguen disponibles, pero cambiar el nombre puede romperlas. Un cambio de nombre no reescribe automáticamente el JavaScript ni las expresiones antiguas.
 - For Each ejecuta su puerto Each secuencialmente una vez por elemento. `{{iteration.item}}`, `{{iteration.index}}` y `{{iteration.parent}}` están disponibles dentro del bucle. Done se ejecuta una vez al terminar; la rama Each finaliza al quedar sin sucesores o alcanzar la región posterior al bucle. El bloque retorna un array con las últimas salidas de las iteraciones.
@@ -172,13 +172,13 @@ See [test/ports.test.js](test/ports.test.js) for integration examples.
 - String, Bool, Number, Null, Now, Date, Date & Time, List, Record, Template, Get Environment y Get Configuration comparten el mismo resolver. Date, Date & Time y Now devuelven milisegundos UTC; Date & Time exige zona horaria. List y Record admiten fuentes anidadas, editables en JSON.
 - Create Variable crea una variable de ejecución con nombre e ID del bloque. Las referencias por ID sobreviven a un cambio de nombre. Get Variable inline puede fijar los valores externos al entrar en un bucle. Set Variable se mantiene como operación mutable.
 - Los bloques de datos y transformación pueden activarse por datos si no tienen disparador de ejecución. Request y Flow requieren señales explícitas; no se ejecutan operaciones HTTP automáticamente por conectar una constante. Los bucles siguen usando Each y Done; Collect permite seleccionar el valor de cada iteración, y Results del bucle devuelve la lista ordenada.
-- Flow llama a otro flow local por ID, con entradas vinculadas y la salida de Done. El motor valida subflows y rechaza referencias ausentes o recursivas antes de iniciar la ejecución. La ejecución de subflows usa la versión actual del archivo. Es posible crear y restaurar snapshots locales del diagrama; las configuraciones y escenarios vivos no se copian al snapshot.
+- Flow llama a otro flow local por ID, con entradas vinculadas y la salida de Done. El motor valida subflows y rechaza referencias ausentes o recursivas antes de iniciar la ejecución. Por defecto se utiliza la versión actual; desde 0.6 puede fijarse un snapshot. Es posible crear y restaurar snapshots locales del diagrama; las configuraciones y escenarios vivos no se copian al snapshot.
 - Configuraciones y escenarios se editan desde Configuraciones del Flow. Los valores secretos usan el vault del escritorio y nunca se escriben en archivos JSON del workspace. CLI recibe secretos a través de `NXFLOW_SECRET_<KEY>`. Los valores conocidos marcados como secretos se ocultan en los resultados del runner; no es una garantía de redacción de datos derivados o secretos no etiquetados.
 - Display, Log, Assert, Delay y Repeat están disponibles. El inspector muestra los últimos resultados por bloque; escritorio persiste los últimos 30 resúmenes de ejecución (fecha, estado, duración, cantidad de eventos), sin cargas sensibles. El versionado del diagrama admite snapshots locales, además de Git. No hay aún compatibilidad con FQL, TypeScript de Postman ni sus APIs de tests.
 
 ### Paquetes .nxflow
 
-`Exportar Flow` crea un archivo JSON autocontenido con extensión .nxflow (no ZIP). Incluye el grafo, subflows transitivos, peticiones utilizadas manteniendo sus carpetas y variables de colección, configuraciones, globals, entornos y escenarios. Las colecciones completas son opcionales. Environments se incluyen de forma conservadora para soportar referencias dinámicas; no es necesario que todos estén activos. El historial se excluye por defecto; las versiones históricas del diagrama no se exportan. Importar agrega recursos, reutiliza los idénticos y combina colecciones parciales, sin reemplazar recursos en conflicto. Las referencias se validan antes de guardar; las peticiones nunca se ejecutan al importar.
+`Exportar Flow` crea un archivo JSON autocontenido con extensión .nxflow (no ZIP). Incluye el grafo, subflows transitivos, peticiones utilizadas manteniendo sus carpetas y variables de colección, configuraciones, globals, entornos y escenarios. Las colecciones completas son opcionales. Environments se incluyen de forma conservadora para soportar referencias dinámicas; no es necesario que todos estén activos. El historial se excluye por defecto; Las versiones históricas no referenciadas no se exportan; desde 0.6 se incluyen las seleccionadas por bloques Flow. Importar agrega recursos, reutiliza los idénticos y combina colecciones parciales, sin reemplazar recursos en conflicto. Las referencias se validan antes de guardar; las peticiones nunca se ejecutan al importar.
 
 Por defecto se omiten valores marcados como secretos. Si eliges exportarlos, el paquete completo se cifra con AES-256-GCM, PBKDF2-SHA256 (600000 iteraciones), salt y nonce aleatorios. La contraseña no se almacena. Las credenciales escritas directamente en peticiones no se pueden detectar de forma fiable: revisa antes de compartir paquetes sin cifrar. El vault de escritorio puede persistir valores importados; el CLI no tiene acceso al vault del sistema y no los persiste.
 
@@ -190,3 +190,15 @@ nxflow flow run Booking --scenario QA --env QA
 ```
 
 Para un paquete cifrado, establece `NXFLOW_PACKAGE_PASSWORD` en el entorno del proceso y usa `--encrypted` al exportar. Los valores secretos para ejecución CLI se inyectan por variables de entorno. Los snapshots se crean con `nxflow flow snapshot create Booking v1` y se restauran con `nxflow flow snapshot restore Booking <snapshot-id>`. El archivo JSON anterior de flow individual sigue siendo importable; el escritor conserva schemaVersion 3 con campos aditivos.
+
+
+## Motor de Flows (0.6.0)
+
+- If conserva el comportamiento del antiguo bloque Condition (tipo interno `condition`). Condition múltiple (`switch`) evalúa casos ordenados: primera coincidencia o Default. Cada caso define `id`, `label` y `expression` (JSON con booleano o comparación, admite referencias).
+- Join espera las entradas conectadas y devuelve un objeto con los aliases; el Merge anterior sigue transformando datos mediante su expresión. Las ramas siguen siendo secuenciales; Join no inicia peticiones ni espera ramas no conectadas.
+- While evalúa su expresión antes de cada iteración y falla al exceder su límite si todavía se cumple; Break y Continue solo operan dentro de bucles, descartan el resultado de la iteración interrumpida y no afectan al bucle padre. Las ramas de bucle no se ejecutan en paralelo.
+- Los bloques operativos admiten una ruta Error explícita con el puerto de datos Error details. Si no está conectada, el error detiene el flow. Request conserva el puerto Fail para errores HTTP/transporte; la cancelación nunca se convierte en recuperación.
+- Start permite `parameterTypes`, por ejemplo `{"amount":{"type":"number","required":true}}`. El bloque Flow permite elegir el subflow, fijar un snapshot, vincular entradas, configuraciones del padre y salidas nombradas. Output define `outputName`; el padre recibe su puerto `output:<nombre>`. La interfaz propone entradas/salidas cuando seleccionas un hijo o snapshot; los contratos se editan desde el inspector y CLI. Tipos y entradas requeridas se validan al ejecutar; las configuraciones y escenarios del hijo mantienen sus valores vivos (no se fijan en un snapshot).
+- Exportar paquetes incluye los snapshots referenciados y las peticiones/subflows utilizados por estos y por sus grafos vivos. El importador conserva snapshots existentes y rechaza versiones con el mismo ID pero contenido diferente. No se exportan snapshots no referenciados.
+- Las referencias por nombre e ID de Create Variable se sincronizan al modificar o eliminar. El servidor local sirve todos los módulos del editor y las búsquedas de dependencias usan índices de grafo.
+- Pendiente: ejecución HTTP paralela, reintentos explícitos con políticas de idempotencia, depuración y pruebas TypeScript/FQL. No se han validado visualmente las nuevas opciones en Windows.

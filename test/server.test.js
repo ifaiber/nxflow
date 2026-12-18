@@ -14,3 +14,11 @@ test('local runner sends real request, reports status, body and rejects external
  assert.equal((await fetch(base+'/api/request',{...opts,headers:{...opts.headers,Origin:'https://evil.example'}})).status,403);
  assert.equal((await fetch(base+'/api/request',{...opts,headers:{'Content-Type':'application/json'}})).status,403);
 });
+
+test('desktop server serves every transitive JS module and blocks execution endpoints',async t=>{
+ const runner=createServer({allowRequests:false}),base=await listen(runner);t.after(()=>runner.close());
+ const pending=['/app.js'],seen=new Set();
+ while(pending.length){const url=pending.pop();if(seen.has(url))continue;seen.add(url);const res=await fetch(base+url);assert.equal(res.status,200,url);assert.match(res.headers.get('content-type'),/javascript/);const js=await res.text();for(const m of js.matchAll(/(?:from\s*|import\s*\()(['"])(\.\/[^'"]+\.js)\1/g))pending.push(new URL(m[2],base+url).pathname);}
+ for(const name of ['data-sources','flow-package','flow-versions'])assert(seen.has('/'+name+'.js'),name);
+ assert.equal((await fetch(base+'/api/request',{method:'POST'})).status,404);
+});

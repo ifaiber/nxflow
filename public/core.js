@@ -1,3 +1,4 @@
+import {resolveFlowVersion,checkCall} from './flow-versions.js';
 import {resolveSource,selectPath,configurationValues} from './data-sources.js';
 import {normalizeFlow,validateFlow,defaults,inputExpression,execEdges,reachable,pureTypes,autoTypes} from './flow-model.js';
 export const uid = () => crypto.randomUUID();
@@ -87,31 +88,37 @@ export function evaluateCondition(value){
   }
   throw Error('Condition requiere booleano o {left, op, right}');
 }
-export async function runFlow(raw,{collections=[],globals=[],environment,input={},execute,evaluateScript,onStep=()=>{},signal,flows=[],scenarioId,stack=[]}){
- const flow=normalizeFlow(raw),requestFor=id=>findRequest(collections,id)?.request,validation=validateFlow(flow,id=>!!requestFor(id),requestFor);if(!validation.valid)throw Error(validation.errors.join('; '));
+export async function runFlow(raw,{collections=[],globals=[],environment,input={},execute,evaluateScript,onStep=()=>{},signal,flows=[],scenarioId,stack=[],configurationOverrides={},versionId=""}){
+ const flow=normalizeFlow(resolveFlowVersion(raw,versionId)),requestFor=id=>findRequest(collections,id)?.request,validation=validateFlow(flow,id=>!!requestFor(id),requestFor);if(!validation.valid)throw Error(validation.errors.join('; '));
  if(stack.includes(flow.id)||stack.length>=20)throw Error('Recursive or too deep subflow: '+flow.name);
- if(!stack.length){const checked=new Set();function preflight(f,chain=[]){if(chain.includes(f.id)||chain.length>=20)throw Error('Recursive or too deep subflow: '+f.name);if(checked.has(f.id))return;const v=validateFlow(f,id=>!!requestFor(id),requestFor);if(!v.valid)throw Error(f.name+': '+v.errors.join('; '));for(const n of f.nodes.filter(x=>x.type==='flow')){const child=flows.find(x=>x.id===n.properties.flowId);if(!child)throw Error('Missing subflow: '+n.properties.flowId);preflight(child,[...chain,f.id]);}checked.add(f.id);}preflight(flow);}
+ if(!stack.length){const checked=new Set();function preflight(f,chain=[]){if(chain.includes(f.id)||chain.length>=20)throw Error('Recursive or too deep subflow: '+f.name);const identity=JSON.stringify([f.id,f.nodes,f.edges]);if(checked.has(identity))return;const v=validateFlow(f,id=>!!requestFor(id),requestFor);if(!v.valid)throw Error(f.name+': '+v.errors.join('; '));for(const n of f.nodes.filter(x=>x.type==='flow')){const child=flows.find(x=>x.id===n.properties.flowId);if(!child)throw Error('Missing subflow: '+n.properties.flowId);const selected=resolveFlowVersion(child,n.properties.snapshotId);checkCall(n,selected);preflight(selected,[...chain,f.id]);}checked.add(identity);}preflight(flow);}
  const scenario=scenarioId==null?null:(flow.scenarios||[]).find(s=>s.id===scenarioId||s.name===scenarioId);if(scenarioId!=null&&!scenario)throw Error('Unknown scenario: '+scenarioId);
  if(scenario)input={...vars(scenario.variables),...input};
- const configuration=configurationValues(flow,vars(environment?.variables),vars(globals));
+ const configuration=Object.assign(configurationValues(flow,vars(environment?.variables),vars(globals)),configurationOverrides);
  const secretValues=[...globals,...(environment?.variables||[]),...collections.flatMap(c=>c.variables||[]),...(flow.configurations||[]),...(scenario?.variables||[]),...flows.flatMap(f=>f.configurations||[])].filter(v=>v.secret&&typeof v.value==='string'&&v.value).map(v=>v.value);
  const redact=value=>typeof value==='string'?secretValues.reduce((v,secret)=>v.split(secret).join('[REDACTED]'),value):Array.isArray(value)?value.map(redact):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([k,v])=>[redact(k),redact(v)])):value;
  const notify=(n,state,result,iteration)=>onStep(n,state,redact(result),iteration);
  const parameters=flow.nodes.find(n=>n.id===flow.start).properties.parameters||{};if(input&&typeof input==='object'&&!Array.isArray(input))input={...parameters,...input};
+ const inputTypes=flow.nodes.find(n=>n.id===flow.start).properties.parameterTypes||{};
+ for(const [key,spec] of Object.entries(inputTypes)){if(!Object.hasOwn(Object(input),key)){if(spec.required)throw Error('Missing required input: '+key);continue;}const value=input[key],type=value===null?'null':Array.isArray(value)?'array':typeof value;if(spec.type!=='any'&&type!==spec.type)throw Error('Invalid input type: '+key+' (expected '+spec.type+')');}
  const locals=Object.create(null),results=[];let steps=0;
  const check=()=>{if(signal?.aborted)throw Error('Ejecución cancelada');if(++steps>50000)throw Error('Flow step limit exceeded');};
  const rootBlocks=Object.create(null);
  const byId=new Map(flow.nodes.map(n=>[n.id,n]));
- const incoming=new Map(flow.nodes.map(n=>[n.id,flow.edges.filter(e=>e.kind==='data'&&e.to===n.id)]));
- const executed=new Set();
- const implicitlyActivated=n=>(autoTypes.has(n.type)||pureTypes.has(n.type))&&!flow.edges.some(e=>e.kind==='execution'&&e.to===n.id);
+ const incoming=new Map(flow.nodes.map(n=>[n.id,[]])),outgoing=new Map(flow.nodes.map(n=>[n.id,[]])),triggered=new Set();
+ for(const edge of flow.edges){outgoing.get(edge.from).push(edge);if(edge.kind==='data')incoming.get(edge.to).push(edge);else triggered.add(edge.to);}
+ const nextExec=(id,port)=>outgoing.get(id).filter(e=>e.kind==='execution'&&(!port||e.port===port));
+ const executed=new Set(),variableAliases=new Map();
+ const writeVariable=(key,value)=>{locals[key]=value;const alias=variableAliases.get(key);if(alias)locals[alias]=value;};
+ const deleteVariable=key=>{delete locals[key];const alias=variableAliases.get(key);if(alias)delete locals[alias];};
+ const implicitlyActivated=n=>(autoTypes.has(n.type)||pureTypes.has(n.type))&&!triggered.has(n.id);
  function sourceKeys(source){if(!source)return [];if(source.type==='getVariable')return [source.key];if(source.type==='select')return sourceKeys(source.source);if(source.type==='list')return source.items.flatMap(sourceKeys);if(source.type==='record')return Object.values(source.fields).flatMap(sourceKeys);return [];}
- function neededVariables(n){const p=n.properties;return [...(p.inputs||[]).flatMap(b=>sourceKeys(b.source)),...Object.values(p.sources||{}).flatMap(sourceKeys),...sourceKeys(p.source),...(n.type==='getVariable'?[p.key]:[])];}
+ function neededVariables(n){const p=n.properties;return [...(p.inputs||[]).flatMap(b=>sourceKeys(b.source)),...(p.configurations||[]).flatMap(b=>sourceKeys(b.source)),...Object.values(p.sources||{}).flatMap(sourceKeys),...sourceKeys(p.source),...(n.type==='getVariable'?[p.key]:[])];}
 
  // Precompute cross-scope dependencies so an activated loop does not begin
  // before independent upstream producers have emitted the data its body needs.
  const loopDependencies=new Map();
- for(const n of flow.nodes.filter(n=>['foreach','repeat'].includes(n.type))){
+ for(const n of flow.nodes.filter(n=>['foreach','repeat','while'].includes(n.type))){
   const outside=reachable(flow,execEdges(flow,n.id,'done').map(e=>e.to)),inside=reachable(flow,execEdges(flow,n.id,'each').map(e=>e.to),outside);
   loopDependencies.set(n.id,flow.edges.filter(e=>e.kind==='data'&&inside.has(e.to)&&!inside.has(e.from)&&e.from!==n.id));
  }
@@ -124,16 +131,17 @@ export async function runFlow(raw,{collections=[],globals=[],environment,input={
   if(value===undefined)throw Error('Missing value on connection: '+byId.get(edge.from).name+'.'+edge.port+(edge.path?'.'+edge.path:''));
   return {ready:true,value:structuredClone(value)};
  }
- function outputPorts(n,result){
-  if(n.type==='start')return new Map([['input',result],...Object.keys(n.properties.parameters||{}).map(k=>['input:'+k,result?.[k]])]);
+ function outputPorts(n,result,namedOutputs={}){
+  if(n.type==='flow')return new Map([['result',result],...Object.entries(namedOutputs).map(([k,v])=>['output:'+k,v])]);
+  if(n.type==='start')return new Map([['input',result],...[...new Set([...Object.keys(n.properties.parameters||{}),...Object.keys(n.properties.parameterTypes||{})])].map(k=>['input:'+k,result?.[k]])]);
   if(n.type==='request')return new Map([['response',result],...['body','status','headers','raw','duration'].map(k=>[k,result?.[k]])]);
-  if(['foreach','repeat'].includes(n.type))return new Map([['results',result]]);
+  if(['foreach','repeat','while'].includes(n.type))return new Map([['results',result]]);
   if(['variables','getVariable','createVariable'].includes(n.type))return new Map([['value',result]]);
   return new Map([['result',result]]);
  }
  async function scope(starts,blocks,values,iteration,stops=new Set(),initialSignal,pinned=structuredClone(locals)){
-  const pending=new Map(starts.filter(n=>!stops.has(n)).map(n=>[n,initialSignal])),completed=new Set();let last,terminal;
-  const signalTo=(nodeId,port,value)=>{for(const e of execEdges(flow,nodeId,port))if(!stops.has(e.to)&&!completed.has(e.to)){
+  const pending=new Map(starts.filter(n=>!stops.has(n)).map(n=>[n,initialSignal])),completed=new Set();let last,terminal,control;
+  const signalTo=(nodeId,port,value)=>{for(const e of nextExec(nodeId,port))if(!stops.has(e.to)&&!completed.has(e.to)){
    // Multiple execution arrivals are OR triggers, never duplicate a block in a scope.
    pending.set(e.to,value);
   }};
@@ -142,7 +150,7 @@ export async function runFlow(raw,{collections=[],globals=[],environment,input={
   // Only pure nodes without incoming execution signals may be evaluated on demand.
   function ensurePure(id,visiting=new Set()){
    if(values.has(id))return true;
-   const n=byId.get(id);if(!pureTypes.has(n.type)||stops.has(id)||flow.edges.some(e=>e.kind==='execution'&&e.to===id)||execEdges(flow,id).length)return false;
+   const n=byId.get(id);if(!pureTypes.has(n.type)||stops.has(id)||triggered.has(id)||nextExec(id).length)return false;
    if(visiting.has(id))throw Error('Circular data source');visiting.add(id);
    const data=Object.create(null);
    for(const edge of incoming.get(id)){if(!values.has(edge.from)&&!ensurePure(edge.from,visiting))return false;const v=portValue(edge,values);if(!v.ready)return false;data[edge.toPort]=v.value;}
@@ -158,21 +166,21 @@ export async function runFlow(raw,{collections=[],globals=[],environment,input={
     const data=Object.create(null);let ready=true;
     if(neededVariables(n).some(k=>!Object.hasOwn(locals,k)&&flow.nodes.some(x=>x.type==='createVariable'&&(x.id===k||x.properties.key===k))))continue;
     for(const edge of incoming.get(id)){if(!values.has(edge.from))ensurePure(edge.from);const source=portValue(edge,values);if(!source.ready){ready=false;break;}data[edge.toPort]=source.value;}
-    if(ready&&['foreach','repeat'].includes(n.type)){
-     let items;try{items=n.type==='repeat'?Array.from({length:n.properties.count??1}):Object.hasOwn(data,'list')?data.list:resolve(JSON.parse(n.properties.items??defaults(n.type).items),contextFor({globals,environment,input,blocks,locals,iteration}));}catch{}
+    if(ready&&['foreach','repeat','while'].includes(n.type)){
+     let items;try{items=n.type==='while'?[null]:n.type==='repeat'?Array.from({length:n.properties.count??1}):Object.hasOwn(data,'list')?data.list:resolve(JSON.parse(n.properties.items??defaults(n.type).items),contextFor({globals,environment,input,blocks,locals,iteration}));}catch{}
      if(!Array.isArray(items)||items.length>0)for(const edge of loopDependencies.get(id)||[]){if(!values.get(edge.from)?.has(edge.port)&&!ensurePure(edge.from)){ready=false;break;}}
     }
     if(ready){picked={id,n,previous,data};break;}
    }
    if(!picked)throw Error('Missing data dependencies for: '+[...pending.keys()].map(id=>byId.get(id).name).join(', '));
-   const {id,n,previous,data}=picked,p={...defaults(n.type),...n.properties};pending.delete(id);completed.add(id);executed.add(id);check();let result,ports=['done'];
+   const {id,n,previous,data}=picked,p={...defaults(n.type),...n.properties};pending.delete(id);completed.add(id);executed.add(id);check();let result,namedOutputs={},ports=['done'];
    notify(n,'running',undefined,iteration);
    try{
     const ctx=makeContext();
     const expression=(scope=ctx)=>resolve(JSON.parse(p.expression),scope);
     const linked=(key,fallback)=>Object.hasOwn(data,key)?data[key]:fallback();
-    const bindings=()=>Object.fromEntries((p.inputs||[]).map(b=>{
-     const has=Object.hasOwn(data,'input:'+b.name),connected=data['input:'+b.name];
+    const bindings=(list=p.inputs||[],prefix='input:')=>Object.fromEntries(list.map(b=>{
+     const has=Object.hasOwn(data,prefix+b.name),connected=data[prefix+b.name];
      if(b.source){if(b.source.type==='select'&&!b.source.source&&!has)throw Error('Missing Select connection: '+b.name);return [b.name,sourceValue(b.source,connected,ctx)];}
      return [b.name,has?connected:resolve(inputExpression(b.expression),ctx)];
     }));
@@ -188,39 +196,45 @@ export async function runFlow(raw,{collections=[],globals=[],environment,input={
     }else if(n.type==='evaluate'||n.type==='merge'){
      const inputs=bindings();const scoped={...ctx,inputs};
      try{if(n.type==='evaluate'&&p.mode==='javascript'){if(!evaluateScript)throw Error('JavaScript evaluator unavailable');result=await evaluateScript(p.script,scoped,signal);}else result=resolve(JSON.parse(p.expression),scoped);}
-     catch(error){if(n.type!=='evaluate'||signal?.aborted||!execEdges(flow,id,'error').length)throw error;result={error:error.message};ports=['error'];}
-    }else if(n.type==='condition'){const scoped={...ctx,inputs:bindings()};result=evaluateCondition(Object.hasOwn(data,'condition')?data.condition:p.mode==='javascript'?await evaluateScript(p.script,scoped,signal):expression(scoped));ports=[result?'true':'false'];}
-    else if(n.type==='createVariable'){result=linked('value',()=>sourceValue(p.source,undefined,ctx));if(!p.key||['__proto__','constructor','prototype'].includes(p.key))throw Error('Invalid variable name');locals[p.key]=structuredClone(result);locals[n.id]=structuredClone(result);}
+     catch(error){throw error;}
+    }else if(n.type==='join'){result=bindings();}
+    else if(n.type==='switch'){const scoped={...ctx,inputs:bindings()};const match=p.cases.find(c=>evaluateCondition(resolve(JSON.parse(c.expression),scoped)));result=previous??null;ports=[match?'case:'+match.id:'default'];}
+    else if(n.type==='condition'){const scoped={...ctx,inputs:bindings()};result=evaluateCondition(Object.hasOwn(data,'condition')?data.condition:p.mode==='javascript'?await evaluateScript(p.script,scoped,signal):expression(scoped));ports=[result?'true':'false'];}
+    else if(n.type==='createVariable'){result=linked('value',()=>sourceValue(p.source,undefined,ctx));if(!p.key||['__proto__','constructor','prototype'].includes(p.key))throw Error('Invalid variable name');variableAliases.set(p.key,n.id);variableAliases.set(n.id,p.key);writeVariable(p.key,structuredClone(result));}
     else if(pureTypes.has(n.type)&&n.type!=='getVariable'){result=sourceValue(p.source,data.value,ctx);if(result===undefined)throw Error('Missing Select input');}
-    else if(n.type==='flow'){const child=flows.find(x=>x.id===p.flowId);if(!child)throw Error('Missing subflow: '+p.flowId);const events=await runFlow(child,{collections,globals,environment,input:bindings(),execute,evaluateScript,signal,flows,stack:[...stack,flow.id]});result=events.findLast(x=>x.type==='done')?.result;}
+    else if(n.type==='flow'){const child=flows.find(x=>x.id===p.flowId);if(!child)throw Error('Missing subflow: '+p.flowId);const selected=resolveFlowVersion(child,p.snapshotId);checkCall(n,selected);const events=await runFlow(child,{collections,globals,environment,input:bindings(),configurationOverrides:bindings(p.configurations,'config:'),versionId:p.snapshotId,execute,evaluateScript,signal,flows,stack:[...stack,flow.id]});result=events.findLast(x=>x.type==='done')?.result;for(const output of selected.nodes.filter(x=>x.type==='output'&&x.properties.outputName)){const event=events.findLast(x=>x.id===output.id);if(event)namedOutputs[output.properties.outputName]=event.result;}}
     else if(n.type==='delay'){await new Promise((resolve,reject)=>{const abort=()=>{clearTimeout(timer);reject(Error('Ejecución cancelada'));};const timer=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve();},p.milliseconds);signal?.addEventListener('abort',abort,{once:true});});result=linked('value',()=>previous??null);}
     else if(n.type==='assert'){result=evaluateCondition(linked('value',expression));if(!result)throw Error('Assertion failed: '+n.name);}
     
     else if(n.type==='variables'){
-     const value=linked('value',expression);if(p.operation==='delete'){if(!Array.isArray(value)||value.some(x=>typeof x!=='string'))throw Error('Delete requires an array of names');for(const k of value)delete locals[k];result=value;}
+     const value=linked('value',expression);if(p.operation==='delete'){if(!Array.isArray(value)||value.some(x=>typeof x!=='string'))throw Error('Delete requires an array of names');for(const k of value)deleteVariable(k);result=value;}
      else{if(!value||Array.isArray(value)||typeof value!=='object')throw Error('Variables requiere un objeto JSON');for(const [k,v] of Object.entries(value)){
       if(['__proto__','constructor','prototype'].includes(k))throw Error('Invalid variable name');
-      if(p.operation==='append'){const previous=locals[k]??[];if(!Array.isArray(previous))throw Error('Append requires array');locals[k]=[...previous,...(Array.isArray(v)?v:[v])];}
-      else if(p.operation==='increment'){const previous=locals[k]??0;if(typeof v!=='number'||typeof previous!=='number')throw Error('Increment requires numbers');locals[k]=previous+v;}
-      else locals[k]=v;
+      if(p.operation==='append'){const previous=locals[k]??[];if(!Array.isArray(previous))throw Error('Append requires array');writeVariable(k,[...previous,...(Array.isArray(v)?v:[v])]);}
+      else if(p.operation==='increment'){const previous=locals[k]??0;if(typeof v!=='number'||typeof previous!=='number')throw Error('Increment requires numbers');writeVariable(k,previous+v);}
+      else writeVariable(k,v);
      }result=structuredClone(locals);}
     }else if(n.type==='getVariable'){if(!Object.hasOwn(locals,p.key))throw Error('Variable no definida: '+p.key);result=locals[p.key];}
-    else if(['foreach','repeat'].includes(n.type)){
-     const items=n.type==='repeat'?Array.from({length:p.count},(_,i)=>i):linked('list',()=>resolve(JSON.parse(p.items),ctx));if(!Array.isArray(items))throw Error('For Each requires an array');if(items.length>p.maxItems)throw Error('For Each item limit exceeded');
+    else if(['break','continue'].includes(n.type)){if(!iteration)throw Error('Loop control outside loop');control=n.type;result=previous??null;ports=[];}
+    else if(['foreach','repeat','while'].includes(n.type)){
+     const items=n.type==='while'?Array.from({length:p.maxItems},(_,i)=>i):n.type==='repeat'?Array.from({length:p.count},(_,i)=>i):linked('list',()=>resolve(JSON.parse(p.items),ctx));if(!Array.isArray(items))throw Error('For Each requires an array');if(items.length>p.maxItems)throw Error('For Each item limit exceeded');
      result=[];const after=execEdges(flow,id,'done').map(e=>e.to),boundary=new Set([...stops,...reachable(flow,after)]);boundary.add(flow.nodes.find(n=>n.type==='done').id);
-     const loopPinned=structuredClone(locals);for(const [index,item] of items.entries()){check();const iter={item,index,...(iteration?{parent:iteration}:{})};const scoped=Object.assign(Object.create(null),blocks),childValues=new Map(values);childValues.set(id,new Map([['item',item],['index',index]]));const child=await scope(execEdges(flow,id,'each').map(e=>e.to),scoped,childValues,iter,boundary,item,loopPinned);result.push(child??null);}
+     const loopPinned=structuredClone(locals);let stopped=false;for(const [index,item] of items.entries()){if(n.type==='while'&&!evaluateCondition(resolve(JSON.parse(p.expression),makeContext()))){stopped=true;break;}check();const iter={item,index,...(iteration?{parent:iteration}:{})};const scoped=Object.assign(Object.create(null),blocks),childValues=new Map(values);childValues.set(id,new Map([['item',item],['index',index]]));const child=await scope(execEdges(flow,id,'each').map(e=>e.to),scoped,childValues,iter,boundary,item,loopPinned);if(child.control==='break'){stopped=true;break;}if(child.control!=='continue')result.push(child.last??null);}if(n.type==='while'&&!stopped&&evaluateCondition(resolve(JSON.parse(p.expression),makeContext())))throw Error('While iteration limit exceeded');
     }else if(['output','display','log','collect'].includes(n.type))result=linked('value',()=>p.expression==='null'&&n.type!=='output'?previous??null:expression());
     else if(n.type==='done'){result=linked('result',()=>previous);ports=[];terminal=true;}
     else throw Error('Unsupported block '+n.type);
     if(signal?.aborted)throw Error('Ejecución cancelada');
     blocks[n.id]=result;if(n.name!==n.id&&!flow.nodes.some(x=>x.id===n.name))blocks[n.name]=result;
-    values.set(id,outputPorts(n,result));last=result;results.push({id:n.id,name:n.name,type:n.type,result,...(iteration?{iteration:iteration.index}:{})});notify(n,'done',result,iteration);
+    values.set(id,outputPorts(n,result,namedOutputs));last=result;results.push({id:n.id,name:n.name,type:n.type,result,...(iteration?{iteration:iteration.index}:{})});notify(n,'done',result,iteration);
+    if(control)break;
     for(const port of ports)signalTo(id,port,result);
-    for(const edge of flow.edges.filter(e=>e.kind==='data'&&e.from===id))if(!stops.has(edge.to)&&!completed.has(edge.to)&&implicitlyActivated(byId.get(edge.to)))pending.set(edge.to,result);
-   }catch(e){notify(n,'error',e.message,iteration);throw e;}
+    for(const edge of outgoing.get(id).filter(e=>e.kind==='data'))if(!stops.has(edge.to)&&!completed.has(edge.to)&&implicitlyActivated(byId.get(edge.to)))pending.set(edge.to,result);
+   }catch(e){notify(n,'error',e.message,iteration);if(signal?.aborted||!nextExec(id,'error').length)throw e;
+    const failure={error:e.message};blocks[id]=failure;if(n.name!==n.id&&!byId.has(n.name))blocks[n.name]=failure;values.set(id,new Map([['errorDetails',failure]]));results.push({id,name:n.name,type:n.type,result:failure,...(iteration?{iteration:iteration.index}:{})});last=failure;signalTo(id,'error',failure);
+   }
   }
   if(!iteration&&!terminal)throw Error('Flow ended without reaching Done');
-  return last;
+  return {last,control};
  }
  try{await scope([flow.start],rootBlocks,new Map(),undefined);}catch(error){throw Error(redact(error.message));}
  for(const n of flow.nodes)if(!executed.has(n.id))notify(n,'skipped',undefined);

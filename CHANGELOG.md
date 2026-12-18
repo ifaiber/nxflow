@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+- Auditoría en tres pasadas: carga de módulos del escritorio, alias estables de variables, validación de snapshots y dependencias de exportación.
+- Motor: If, Condition múltiple, Join, While, Break, Continue y rutas Error explícitas.
+- Subflows con contratos de entrada, configuraciones del padre, salidas nombradas y snapshots fijados; paquetes incluyen versiones referenciadas.
+- Optimización de detección de ciclos, alcance e índices de conexiones. Pruebas de regresión e integración.
+
 ## 0.5.0
 - Fuentes tipadas, Select con rutas y exploración JSON, selector inline para entradas, variables por ID, configuración y escenarios por Flow.
 - Bloques de datos, subflows locales, Repeat, Collect, Delay, Assert, Display, Log y activación por datos (HTTP explícito).

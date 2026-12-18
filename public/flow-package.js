@@ -1,3 +1,4 @@
+import {resolveFlowVersion,checkCall} from './flow-versions.js';
 // A portable single-file JSON package. Includes the complete dependency closure.
 import {findRequest} from './core.js';
 import {validateFlow,normalizeFlow} from './flow-model.js';
@@ -9,7 +10,7 @@ const safeId=/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 function verifyModel(m){
  if(!m||!['collections','environments','flows','globals'].every(k=>Array.isArray(m[k])))throw Error('Invalid package model');
  const ids=new Set();
- const check=(x,set)=>{if(!x||!safeId.test(x.id)||typeof x.name!=='string'||set.has(x.id))throw Error('Invalid or duplicate package ID');set.add(x.id);};
+ const check=(x,set)=>{if(!x||typeof x.id!=='string'||!safeId.test(x.id)||typeof x.name!=='string'||set.has(x.id))throw Error('Invalid or duplicate package ID');set.add(x.id);};
  const pairs=x=>{if(!Array.isArray(x)||x.some(v=>!v||typeof v.key!=='string'||!Object.hasOwn(v,'value')))throw Error('Invalid variables');};
  pairs(m.globals);
  for(const group of ['collections','environments','flows']){
@@ -21,20 +22,22 @@ function verifyModel(m){
  if(m.activeEnv!=null&&!m.environments.some(e=>e.id===m.activeEnv))throw Error('Unknown environment');
 }
 export function flowDependencies(m,root){
- const seen=new Set(),visiting=new Set(),requests=new Set();
- function visit(id){if(visiting.has(id))throw Error('Circular subflow: '+id);if(seen.has(id))return;
-  const f=m.flows.find(x=>x.id===id);if(!f)throw Error('Missing flow: '+id);
-  visiting.add(id);
+ const seen=new Set(),visiting=new Set(),requests=new Set(),versions=new Map(),checked=new Set();
+ function visit(id,versionId=''){
+  if(visiting.has(id))throw Error('Circular subflow: '+id);const identity=JSON.stringify([id,versionId]);if(checked.has(identity))return;
+  const current=m.flows.find(x=>x.id===id);if(!current)throw Error('Missing flow: '+id);
+  const f=resolveFlowVersion(current,versionId);visiting.add(id);
+  if(versionId){if(!versions.has(id))versions.set(id,new Set());versions.get(id).add(versionId);}
   const v=validateFlow(f,id=>!!findRequest(m.collections,id),id=>findRequest(m.collections,id)?.request);if(!v.valid)throw Error(f.name+': '+v.errors.join('; '));
-  for(const n of f.nodes){if(n.type==='request')requests.add(n.properties.requestId);if(n.type==='flow')visit(n.properties.flowId);}
-  visiting.delete(id);seen.add(id);
+  for(const n of f.nodes){if(n.type==='request')requests.add(n.properties.requestId);if(n.type==='flow'){const child=m.flows.find(x=>x.id===n.properties.flowId);if(!child)throw Error('Missing flow: '+n.properties.flowId);checkCall(n,resolveFlowVersion(child,n.properties.snapshotId));visit(child.id,n.properties.snapshotId);if(n.properties.snapshotId)visit(child.id);}}
+  visiting.delete(id);seen.add(id);checked.add(identity);
  }
- visit(root);return {seen,requests};
+ visit(root);return {seen,requests,versions};
 }
 function prune(items,requests){return items.flatMap(x=>x.items?(()=>{const children=prune(x.items,requests);return children.length?[{...x,items:children}]:[];})():requests.has(x.id)?[x]:[]);}
 export function exportFlowPackage(model,root,{completeCollections=false,environments=true,scenarios=true,history=false,includeSecrets=false}={}){
- verifyModel(model);const {seen,requests}=flowDependencies(model,root);
- const selected={flows:model.flows.filter(f=>seen.has(f.id)).map(f=>{const x={...f};if(!scenarios)x.scenarios=[];if(!history)delete x.runHistory;delete x.snapshots;return x;}),collections:model.collections.flatMap(c=>{const used=prune(c.items,requests);return used.length?[completeCollections?c:{...c,items:used}]:[];}),environments:environments?model.environments:[],globals:model.globals,activeEnv:environments?model.activeEnv??null:null};
+ verifyModel(model);const {seen,requests,versions}=flowDependencies(model,root);
+ const selected={flows:model.flows.filter(f=>seen.has(f.id)).map(f=>{const x={...f};if(!scenarios)x.scenarios=[];if(!history)delete x.runHistory;const used=versions.get(f.id);if(used)x.snapshots=(f.snapshots||[]).filter(s=>used.has(s.id));else delete x.snapshots;return x;}),collections:model.collections.flatMap(c=>{const used=prune(c.items,requests);return used.length?[completeCollections?c:{...c,items:used}]:[];}),environments:environments?model.environments:[],globals:model.globals,activeEnv:environments?model.activeEnv??null:null};
  // Environments are included conservatively: scripts/templated names may use dynamic references.
  return {format:kind,version,rootFlowId:root,workspace:includeSecrets?copy(selected):redactMarked(selected)};
 }
@@ -51,7 +54,7 @@ export function importFlowPackage(model,pkg){
    const prior=candidate[group].find(y=>y.id===x.id);
    if(!prior){candidate[group].push(x);continue;}
    const a=safeExisting[group].find(y=>y.id===x.id),b=safeIncoming[group].find(y=>y.id===x.id);
-   if(group==='flows'&&eq({...a,runHistory:undefined,snapshots:undefined},{...b,runHistory:undefined,snapshots:undefined})){fillResource(prior,x,group);continue;}
+   if(group==='flows'&&eq({...a,runHistory:undefined,snapshots:undefined},{...b,runHistory:undefined,snapshots:undefined})){for(const snap of x.snapshots||[]){const old=(prior.snapshots||[]).find(s=>s.id===snap.id);if(old&&!eq(old,snap))throw Error('Snapshot conflict: '+snap.id);if(!old)(prior.snapshots??=[]).push(snap);}fillResource(prior,x,group);continue;}
    if(eq(a,b)){fillResource(prior,x,group);continue;}
    if(group==='collections'){
     // Merge partial dependency collections, preserving unrelated requests and folder hierarchies.

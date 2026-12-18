@@ -1,5 +1,10 @@
 # Changelog
 
+## Próxima versión
+- Editor visual centrado en el lienzo: paleta buscable, peticiones guardadas, tarjetas con vistas previas y origen de las variables sin mostrar sus valores.
+- Zoom, desplazamiento con arrastre, paneles plegables y bandeja de entrada/resultados.
+- Se mantiene el esquema v3 y el motor compartido con la CLI.
+
 ## 0.4.0
 - Nuevo esquema v3 sin compatibilidad ni migración de Flows antiguos.
 - Start y Done explícitos; señales de ejecución y cables de datos con puertos y selección de rutas.
@@ -39,3 +44,4 @@
 - Editor visual de automatizaciones y motor secuencial con bifurcaciones.
 - Runner local, almacenamiento de workspace y exportación.
 - Pruebas del núcleo y del servidor HTTP.
+

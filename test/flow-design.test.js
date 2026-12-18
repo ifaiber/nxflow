@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newFlow,addBlock,connectPorts,portPoint,edgeGeometry,PORT_HEIGHT} from '../public/flow-model.js';
+import {runFlow} from '../public/core.js';
+test('expanded ports use the same coordinates for data edges and preserve flow execution',async()=>{
+ const f=newFlow('Design');
+ const r=addBlock(f,'request','Consultar',f.start);
+ r.properties.requestId='req';
+ const e=addBlock(f,'evaluate','Validar',r.id);
+ e.properties.inputs=[{name:'body',expression:'null'}];
+ e.properties.expression='"{{inputs.body}}"';
+ const request={id:'req',name:'Consultar',method:'GET',url:'{{baseUrl}}/data',auth:{type:'bearer',token:'{{env.token}}'},headers:[],params:[],bodyType:'none',body:''};
+ const requestFor=()=>request;
+ const wire=connectPorts(f,{kind:'data',from:r.id,port:'body',to:e.id,toPort:'input:body'},requestFor);
+ assert.equal(portPoint(f,r.id,'body','outputs',requestFor).y-portPoint(f,r.id,'response','outputs',requestFor).y,PORT_HEIGHT);
+ const first=edgeGeometry(f,wire,requestFor).path;
+ f.layout[r.id].y+=120;
+ assert.notEqual(edgeGeometry(f,wire,requestFor).path,first);
+ const steps=[];
+ await runFlow(f,{collections:[{id:'c',name:'Test',variables:[],items:[request]}],environment:{variables:[{key:'baseUrl',value:'https://example.test'},{key:'token',value:'test-token',secret:true}]},execute:async prepared=>{assert.equal(prepared.url,'https://example.test/data');assert.deepEqual(prepared.headers,[['Authorization','Bearer test-token']]);return {status:200,body:{ok:true}};},onStep:(n,state,result)=>{if(state==='done')steps.push([n.type,result]);}});
+ assert.deepEqual(steps.find(([type])=>type==='evaluate')[1],{ok:true});
+ assert.equal(steps.at(-1)[0],'done');
+});

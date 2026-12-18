@@ -34,6 +34,15 @@ test('desktop renderer reads workspace, persists new flow, preferences and exter
   const name=window.document.querySelector('[data-field="node.name"]');name.value='Agent transform';name.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
   assert.equal(loadWorkspace(dir).model.flows[0].nodes[1].name,'Agent transform');
   click('view-diagram');assert.match(window.document.querySelector('.node.active').textContent,/Agent transform/);
+  assert.ok(window.document.querySelector('.node.active .node-preview'));
+  click('toggle-sidebar');assert.equal(window.document.querySelector('.resource-sidebar'),null);
+  click('toggle-sidebar');assert.ok(window.document.querySelector('.block-palette'));
+  click('toggle-inspector');assert.equal(window.document.querySelector('.inspector'),null);
+  click('toggle-inspector');assert.ok(window.document.querySelector('.inspector'));
+  click('zoom-in');assert.equal(window.document.querySelector('.zoom-level').textContent,'110%');
+  click('zoom-reset');assert.equal(window.document.querySelector('.zoom-level').textContent,'100%');
+  click('toggle-results');assert.ok(window.document.querySelector('[data-field="flowInput"]'));
+  click('toggle-results');
   // Drag node and assert connector changes before pointerup.
   const moving=window.document.querySelector('.node.active'),edge=()=>window.document.querySelector('[data-edge-layer] path').getAttribute('d'),before=edge();
   moving.dispatchEvent(new window.MouseEvent('pointerdown',{bubbles:true,clientX:100,clientY:100}));
@@ -56,6 +65,7 @@ test('desktop renderer reads workspace, persists new flow, preferences and exter
   inPort.dispatchEvent(new window.MouseEvent('pointerup',{bubbles:true,clientX:200,clientY:200}));await wait();
   const wired=loadWorkspace(dir).model.flows[0];assert.ok(wired.edges.some(e=>e.kind==='data'&&e.toPort==='input:value1'));
   assert.ok(window.document.querySelector('[data-edge-layer] path[stroke-dasharray]'));
+  assert.match(window.document.querySelector('.source-chip.linked').textContent,/Start/);
   click('view-list');
   const text=window.document.querySelector('[data-field="blockSearch"]');text.value='Agent transform';text.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(window.document.querySelectorAll('.block-row').length,1);
   click('settings');const lang=window.document.querySelector('[data-field="settings.language"]');lang.value='en';lang.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
@@ -67,3 +77,4 @@ test('desktop renderer reads workspace, persists new flow, preferences and exter
   assert.match(window.document.body.textContent,/Agent added/);
  }finally{for(const [k,v] of Object.entries(original)){if(v===undefined)delete globalThis[k];else globalThis[k]=v;}dom.window.close();fs.rmSync(base,{recursive:true,force:true});}
 });
+

@@ -104,7 +104,7 @@ export function validInputName(name){return typeof name==='string'&&/^[A-Za-z_$]
 export function inputExpression(value){if(typeof value!=='string')throw Error('Input expression must be text');const v=value.trim();if(/^\{\{[^{}]+\}\}$/.test(v))return v;return JSON.parse(v);}
 export function validateInputs(value){if(!Array.isArray(value))throw Error('Inputs must be an array');const names=new Set();for(const b of value){if(!b||!validInputName(b.name)||names.has(b.name))throw Error('Invalid or duplicate input alias: '+b?.name);names.add(b.name);inputExpression(b.expression);}return value;}
 export function upstreamNodes(f,id){const seen=new Set([id]),queue=[id];while(queue.length){const target=queue.shift();for(const edge of f.edges)if(edge.to===target&&!seen.has(edge.from)){seen.add(edge.from);queue.push(edge.from);}}return f.nodes.filter(n=>n.id!==id&&seen.has(n.id));}
-export const NODE_WIDTH=236,PORT_TOP=65,PORT_HEIGHT=24;
+export const NODE_WIDTH=236,PORT_TOP=65,PORT_HEIGHT=34;
 export function portPoint(f,nodeId,port,direction,requestFor){const n=f.nodes.find(n=>n.id===nodeId),p=position(f,nodeId),ports=blockPorts(n,requestFor?.(n.properties.requestId))[direction],index=ports.findIndex(x=>x.id===port);return {x:p.x+(direction==='outputs'?NODE_WIDTH:0),y:p.y+PORT_TOP+Math.max(0,index)*PORT_HEIGHT};}
 export function edgeGeometry(f,edge,requestFor){const p=portPoint(f,edge.from,edge.port,'outputs',requestFor),q=portPoint(f,edge.to,edge.toPort,'inputs',requestFor),curve=Math.max(52,Math.abs(q.x-p.x)*.45);return {path:'M '+p.x+' '+p.y+' C '+(p.x+curve)+' '+p.y+', '+(q.x-curve)+' '+q.y+', '+q.x+' '+q.y,x:(p.x+q.x)/2,y:(p.y+q.y)/2};}
 function checkProperty(p,value){
@@ -154,3 +154,4 @@ export function validateFlow(raw,hasRequest=()=>true,requestFor){
 export function listRows(f){const rows=[],seen=new Set();function walk(id,depth,branch,stops=new Set()){if(!id||stops.has(id))return;const n=f.nodes.find(n=>n.id===id);if(!n)return;if(seen.has(id)){rows.push({id,depth,branch,reference:true});return;}seen.add(id);rows.push({id,depth,branch,reference:false});const next=execEdges(f,id);if(n.type==='foreach'){const after=next.filter(e=>e.port==='done'),boundary=new Set([...stops,...reachable(f,after.map(e=>e.to))]);for(const e of next.filter(e=>e.port==='each'))walk(e.to,depth+1,'Body',boundary);for(const e of after)walk(e.to,depth,'Done',stops);}else for(const e of next)walk(e.to,depth+(n.type==='condition'?1:0),n.type==='condition'?(e.port==='true'?'True':'False'):e.port==='success'||e.port==='fail'?e.port:'',stops);}
  walk(f.start,0,'');for(const n of f.nodes)if(!seen.has(n.id))walk(n.id,0,'Disconnected');return rows;
 }
+

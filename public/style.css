@@ -138,3 +138,5 @@ html[data-theme=light] .type-variables,html[data-theme=light] .type-getVariable{
 .inline-source-popover{position:absolute;top:52px;left:calc(100% + 12px);width:240px;background:var(--panel-raised);border:1px solid var(--accent);border-radius:7px;padding:10px;box-shadow:0 8px 20px #0005;z-index:8;cursor:default;user-select:text;display:grid;gap:6px}
 .inline-source-popover input,.inline-source-popover select,.inline-source-popover textarea{width:100%;min-width:0}
 .node-result{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+.nx-dialog form>label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px;padding:6px 0}
+.nx-dialog form>label input[type=checkbox]{width:auto;flex:none}

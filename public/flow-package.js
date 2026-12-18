@@ -34,7 +34,7 @@ export function flowDependencies(m,root){
 function prune(items,requests){return items.flatMap(x=>x.items?(()=>{const children=prune(x.items,requests);return children.length?[{...x,items:children}]:[];})():requests.has(x.id)?[x]:[]);}
 export function exportFlowPackage(model,root,{completeCollections=false,environments=true,scenarios=true,history=false,includeSecrets=false}={}){
  verifyModel(model);const {seen,requests}=flowDependencies(model,root);
- const selected={flows:model.flows.filter(f=>seen.has(f.id)).map(f=>{const x={...f};if(!scenarios)x.scenarios=[];if(!history)delete x.runHistory;return x;}),collections:model.collections.flatMap(c=>{const used=prune(c.items,requests);return used.length?[completeCollections?c:{...c,items:used}]:[];}),environments:environments?model.environments:[],globals:model.globals,activeEnv:environments?model.activeEnv??null:null};
+ const selected={flows:model.flows.filter(f=>seen.has(f.id)).map(f=>{const x={...f};if(!scenarios)x.scenarios=[];if(!history)delete x.runHistory;delete x.snapshots;return x;}),collections:model.collections.flatMap(c=>{const used=prune(c.items,requests);return used.length?[completeCollections?c:{...c,items:used}]:[];}),environments:environments?model.environments:[],globals:model.globals,activeEnv:environments?model.activeEnv??null:null};
  // Environments are included conservatively: scripts/templated names may use dynamic references.
  return {format:kind,version,rootFlowId:root,workspace:includeSecrets?copy(selected):redactMarked(selected)};
 }
@@ -44,23 +44,25 @@ export function importFlowPackage(model,pkg){
  const candidate=copy(model),incoming=copy(pkg.workspace);
  // All conflicts are rejected before changing the target. Identical resources can be reused.
  const safeExisting=redactMarked(candidate),safeIncoming=redactMarked(incoming);
+ const fill=(target=[],source=[])=>{for(const v of source)if(v.secret&&v.value!==''&&v.value!=null){const old=target.find(x=>x.key===v.key&&x.secret);if(old&&(old.value===''||old.value==null))old.value=v.value;}};
+ const fillResource=(prior,x,group)=>{if(group==='flows'){fill(prior.configurations,x.configurations);for(const s of x.scenarios||[]){const old=prior.scenarios?.find(y=>y.id===s.id);if(old)fill(old.variables,s.variables);}}else fill(prior.variables,x.variables);};
  for(const group of ['collections','environments','flows']){
   for(const x of incoming[group]){
    const prior=candidate[group].find(y=>y.id===x.id);
    if(!prior){candidate[group].push(x);continue;}
    const a=safeExisting[group].find(y=>y.id===x.id),b=safeIncoming[group].find(y=>y.id===x.id);
-   if(group==='flows'&&eq({...a,runHistory:undefined},{...b,runHistory:undefined}))continue;
-   if(eq(a,b))continue;
+   if(group==='flows'&&eq({...a,runHistory:undefined,snapshots:undefined},{...b,runHistory:undefined,snapshots:undefined})){fillResource(prior,x,group);continue;}
+   if(eq(a,b)){fillResource(prior,x,group);continue;}
    if(group==='collections'){
     // Merge partial dependency collections, preserving unrelated requests and folder hierarchies.
     if(!eq({...a,items:[]},{...b,items:[]}))throw Error('Collection conflict: '+x.name);
     const merge=(target,source)=>{for(const item of source){const old=target.find(y=>y.id===item.id);if(!old)target.push(item);else if(old.items&&item.items&&eq({...old,items:[]},{...item,items:[]}))merge(old.items,item.items);else if(!eq(old,item))throw Error('Request conflict: '+item.name);}};
-    merge(prior.items,x.items);continue;
+    merge(prior.items,x.items);fillResource(prior,x,group);continue;
    }
    throw Error('Resource conflict: '+x.name);
   }
  }
- for(const v of incoming.globals){const prior=candidate.globals.find(x=>x.key===v.key);if(!prior)candidate.globals.push(v);else if(!eq({...prior,value:prior.secret?'':prior.value},{...v,value:v.secret?'':v.value}))throw Error('Global conflict: '+v.key);}
+ for(const v of incoming.globals){const prior=candidate.globals.find(x=>x.key===v.key);if(!prior)candidate.globals.push(v);else if(!eq({...prior,value:prior.secret?'':prior.value},{...v,value:v.secret?'':v.value}))throw Error('Global conflict: '+v.key);else fill([prior],[v]);}
  if(candidate.activeEnv==null)candidate.activeEnv=incoming.activeEnv;
  verifyModel(candidate);flowDependencies(candidate,pkg.rootFlowId);
  return {model:candidate,rootFlowId:pkg.rootFlowId};

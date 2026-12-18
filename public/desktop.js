@@ -34,3 +34,22 @@ export function chooseExport(){
  });
 }
 
+export function chooseFlowExport(){
+ return new Promise(resolve=>{
+  const dialog=document.createElement('dialog');dialog.className='nx-dialog';
+  const form=document.createElement('form');form.method='dialog';
+  const title=document.createElement('h3');title.textContent='Exportar Flow portable';
+  const note=document.createElement('p');note.textContent='Se incluyen el Flow, las peticiones utilizadas y los subflows. Revisa credenciales escritas directamente en peticiones antes de compartir.';
+  form.append(title,note);
+  const inputs={};
+  for(const [key,label,initial] of [['completeCollections','Colecciones completas (no solo peticiones utilizadas)',false],['environments','Environments del workspace',true],['scenarios','Escenarios de ejecución',true],['history','Resúmenes de ejecución (sin cargas)',false],['includeSecrets','Incluir secretos y cifrar el paquete completo',false]]){
+   const row=document.createElement('label'),cb=document.createElement('input');cb.type='checkbox';cb.checked=initial;row.append(cb,document.createTextNode(' '+label));form.append(row);inputs[key]=cb;
+  }
+  const buttons=document.createElement('div');buttons.className='dialog-actions';
+  for(const [label,value] of [['Cancelar','cancel'],['Exportar','accept']]){const b=document.createElement('button');b.value=value;b.type=value==='cancel'?'button':'submit';b.textContent=label;b.className=value==='accept'?'primary':'outline';if(value==='cancel')b.onclick=()=>dialog.close('cancel');buttons.append(b);}
+  form.append(buttons);dialog.append(form);document.body.append(dialog);
+  form.addEventListener('submit',e=>{e.preventDefault();dialog.close('accept');});
+  dialog.addEventListener('close',()=>{const result=dialog.returnValue==='accept'?Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.checked])):null;dialog.remove();resolve(result);},{once:true});
+  dialog.showModal();
+ });
+}

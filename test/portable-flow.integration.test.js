@@ -93,3 +93,15 @@ test('CLI exports dependency package and imports into different workspace; runti
  assert.equal(withRuntimeSecrets(imported,{NXFLOW_SECRET_CREDENTIAL:'runtime'}).flows.find(x=>x.name==='Details').configurations[0].value,'runtime');
  const valid=JSON.parse((await cli(['flow','validate',parent.id],b.path)).stdout);assert.equal(valid.valid,true);
 });
+test('snapshot restores graph without duplicating secret configurations and package ignores snapshots',async()=>{
+ const {createFlowSnapshot,restoreFlowSnapshot}=await import('../public/flow-versions.js');
+ const {model,parent}=fixture('https://example.test');
+ parent.configurations=[{key:'secret',secret:true,value:'marked-secret'}];
+ const snapshot=createFlowSnapshot(parent,'first');assert(!JSON.stringify(snapshot).includes('marked-secret'));
+ const output=parent.nodes.find(n=>n.type==='output');output.name='changed';
+ restoreFlowSnapshot(parent,snapshot.id);assert.equal(parent.nodes.find(n=>n.type==='output').name,'Final');
+ assert.equal(parent.configurations[0].value,'marked-secret');assert.equal(exportFlowPackage(model,parent.id).workspace.flows.find(f=>f.id===parent.id).snapshots,undefined);
+ const blank=importFlowPackage(emptyModel(),exportFlowPackage(model,parent.id)).model;
+ const hydrated=importFlowPackage(blank,exportFlowPackage(model,parent.id,{includeSecrets:true})).model;
+ assert.equal(hydrated.flows.find(f=>f.id===parent.id).configurations[0].value,'marked-secret');
+});

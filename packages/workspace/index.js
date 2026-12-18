@@ -1,3 +1,4 @@
+import {secretLists,redactMarked} from '../../public/data-sources.js';
 import {normalizeFlow,validateStructure} from '../../public/flow-model.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +40,7 @@ export function validateModel(m){
  const itemIds=new Set();for(const c of m.collections)requestTree(c.items,itemIds);
  if(m.activeEnv!=null&&!m.environments.some(v=>v.id===m.activeEnv))throw Error('Unknown active environment');return m;
 }
-export function scrub(model){const m=structuredClone(model);for(const list of [m.globals,...m.environments.map(x=>x.variables),...m.collections.map(x=>x.variables)])for(const v of list)if(v.secret)v.value='';return m;}
+export const scrub=redactMarked;
 export function getSettings(){
  const p=configFile();if(!fs.existsSync(p))return defaultSettings();plainFile(p);const s={...defaultSettings(),...parse(p)};if(!['es','en'].includes(s.language)||!['dark','light','system'].includes(s.theme)||!Array.isArray(s.recentWorkspaces))throw Error('Invalid settings.json');return s;
 }
@@ -84,5 +85,6 @@ export function saveWorkspace(dir,expected,model){
  });
 }
 export function withRuntimeSecrets(model,environment=process.env){
- const m=structuredClone(model);for(const list of [m.globals,...m.environments.map(x=>x.variables),...m.collections.map(x=>x.variables)])for(const v of list)if(v.secret){const key='NXFLOW_SECRET_'+v.key.replace(/[^a-zA-Z0-9_]/g,'_').toUpperCase();if(own(environment,key))v.value=environment[key];else if(!v.value)v.enabled=false;}return m;
+ const m=structuredClone(model);for(const list of secretLists(m))for(const v of list)if(v.secret){const key='NXFLOW_SECRET_'+v.key.replace(/[^a-zA-Z0-9_]/g,'_').toUpperCase();if(own(environment,key))v.value=environment[key];else if(!v.value)v.enabled=false;}return m;
 }
+

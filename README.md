@@ -1,4 +1,4 @@
-# NXFlow — v0.3.1
+# NXFlow — v0.5.0
 
 API development & automation platform: aplicación de escritorio, cliente HTTP, colecciones, entornos, editor visual de flows y CLI para personas y agentes.
 
@@ -162,3 +162,31 @@ nxflow flow validate Booking
 ```
 
 See [test/ports.test.js](test/ports.test.js) for integration examples.
+
+
+
+## Flows portables y fuentes dinámicas (0.5.0)
+
+- Las entradas de Evaluate, Condition y Flow aceptan un descriptor `source` además de las expresiones anteriores. Request usa `properties.sources` con las variables detectadas en URL, autenticación, cabeceras y cuerpo. Haz clic en un puerto de entrada para editar su origen directamente, o utiliza el inspector en la vista lista. Conectar una nueva entrada crea un Select.
+- Select acepta el dato completo, rutas con puntos, índices como `items[0].id` y JSON Pointer (por ejemplo `/items/0/id`). Tras una ejecución, el selector ofrece las propiedades del resultado disponible. Las rutas inexistentes producen errores.
+- String, Bool, Number, Null, Now, Date, Date & Time, List, Record, Template, Get Environment y Get Configuration comparten el mismo resolver. Date, Date & Time y Now devuelven milisegundos UTC; Date & Time exige zona horaria. List y Record admiten fuentes anidadas, editables en JSON.
+- Create Variable crea una variable de ejecución con nombre e ID del bloque. Las referencias por ID sobreviven a un cambio de nombre. Get Variable inline puede fijar los valores externos al entrar en un bucle. Set Variable se mantiene como operación mutable.
+- Los bloques de datos y transformación pueden activarse por datos si no tienen disparador de ejecución. Request y Flow requieren señales explícitas; no se ejecutan operaciones HTTP automáticamente por conectar una constante. Los bucles siguen usando Each y Done; Collect permite seleccionar el valor de cada iteración, y Results del bucle devuelve la lista ordenada.
+- Flow llama a otro flow local por ID, con entradas vinculadas y la salida de Done. El motor valida subflows y rechaza referencias ausentes o recursivas antes de iniciar la ejecución. La versión es la actual del archivo; no hay snapshots independientes.
+- Configuraciones y escenarios se editan desde Configuraciones del Flow. Los valores secretos usan el vault del escritorio y nunca se escriben en archivos JSON del workspace. CLI recibe secretos a través de `NXFLOW_SECRET_<KEY>`. Los valores conocidos marcados como secretos se ocultan en los resultados del runner; no es una garantía de redacción de datos derivados o secretos no etiquetados.
+- Display, Log, Assert, Delay y Repeat están disponibles. El inspector muestra los últimos resultados por bloque; escritorio persiste los últimos 30 resúmenes de ejecución (fecha, estado, duración, cantidad de eventos), sin cargas sensibles. El versionado de definiciones sigue siendo Git. No hay aún compatibilidad con FQL, TypeScript de Postman ni sus APIs de tests.
+
+### Paquetes .nxflow
+
+`Exportar Flow` crea un archivo JSON autocontenido con extensión .nxflow (no ZIP). Incluye el grafo, subflows transitivos, peticiones utilizadas manteniendo sus carpetas y variables de colección, configuraciones, globals, entornos y escenarios. Las colecciones completas son opcionales. Environments se incluyen de forma conservadora para soportar referencias dinámicas; no es necesario que todos estén activos. El historial se excluye por defecto. Importar agrega recursos, reutiliza los idénticos y combina colecciones parciales, sin reemplazar recursos en conflicto. Las referencias se validan antes de guardar; las peticiones nunca se ejecutan al importar.
+
+Por defecto se omiten valores marcados como secretos. Si eliges exportarlos, el paquete completo se cifra con AES-256-GCM, PBKDF2-SHA256 (600000 iteraciones), salt y nonce aleatorios. La contraseña no se almacena. Las credenciales escritas directamente en peticiones no se pueden detectar de forma fiable: revisa antes de compartir paquetes sin cifrar. El vault de escritorio puede persistir valores importados; el CLI no tiene acceso al vault del sistema y no los persiste.
+
+```bash
+nxflow flow export Booking --file booking.nxflow
+nxflow flow export Booking --file booking-full.nxflow --full-collections
+nxflow flow import booking.nxflow --workspace D:/NuevoWorkspace
+nxflow flow run Booking --scenario QA --env QA
+```
+
+Para un paquete cifrado, establece `NXFLOW_PACKAGE_PASSWORD` en el entorno del proceso y usa `--encrypted` al exportar. Los valores secretos para ejecución CLI se inyectan por variables de entorno. El archivo JSON anterior de flow individual sigue siendo importable; el escritor conserva schemaVersion 3 con campos aditivos.

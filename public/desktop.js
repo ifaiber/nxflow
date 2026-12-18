@@ -1,9 +1,9 @@
-export function ask(message,initial=''){
+export function ask(message,initial='',password=false){
  return new Promise(resolve=>{
   const dialog=document.createElement('dialog');dialog.className='nx-dialog';
   const form=document.createElement('form');form.method='dialog';
   const label=document.createElement('label');label.textContent=message;
-  const input=document.createElement('input');input.value=initial;input.required=true;
+  const input=document.createElement('input');input.value=initial;input.type=password?'password':'text';input.required=true;
   const buttons=document.createElement('div');buttons.className='dialog-actions';
   for(const [text,value] of [['Cancelar','cancel'],['Aceptar','accept']]){const b=document.createElement('button');b.value=value;b.type=value==='cancel'?'button':'submit';b.textContent=text;b.className=value==='accept'?'primary':'outline';if(value==='cancel')b.onclick=()=>dialog.close('cancel');buttons.append(b);}
   label.append(input);form.append(label,buttons);dialog.append(form);document.body.append(dialog);
@@ -33,3 +33,4 @@ export function chooseExport(){
   dialog.addEventListener('close',()=>{const result=dialog.returnValue==='secrets'?true:dialog.returnValue==='redacted'?false:null;dialog.remove();resolve(result);},{once:true});dialog.showModal();
  });
 }
+

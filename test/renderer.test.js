@@ -66,6 +66,18 @@ test('desktop renderer reads workspace, persists new flow, preferences and exter
   const wired=loadWorkspace(dir).model.flows[0];assert.ok(wired.edges.some(e=>e.kind==='data'&&e.toPort==='input:value1'));
   assert.ok(window.document.querySelector('[data-edge-layer] path[stroke-dasharray]'));
   assert.match(window.document.querySelector('.source-chip.linked').textContent,/start/i);
+  click('close-source');
+  const plus=window.document.querySelector('[data-port="input:+"]');plus.click();
+  assert.ok(window.document.querySelector('.inline-source-popover'));
+  const sourceType=window.document.querySelector('.inline-source-popover [data-field$=".type"]');sourceType.value='number';sourceType.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
+  const numberField=window.document.querySelector('.inline-source-popover [data-field$=".value"]');numberField.value='42';numberField.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
+  assert.ok(loadWorkspace(dir).model.flows[0].nodes[1].properties.inputs.some(b=>b.source?.type==='number'&&b.source.value===42));
+  click('close-source');click('flow-settings');click('add-flow-config');await wait();
+  const st=window.document.querySelector('[data-field="flowconfig.0.type"]');st.value='secret';st.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
+  const sv=window.document.querySelector('[data-field="flowconfig.0.value"]');sv.value='flow-secret-example';sv.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
+  assert.equal(loadWorkspace(dir).model.flows[0].configurations[0].value,'');
+  assert.equal((await vault.hydrate(loadWorkspace(dir))).model.flows[0].configurations[0].value,'flow-secret-example');
+  click('flow-settings');
   click('view-list');
   const text=window.document.querySelector('[data-field="blockSearch"]');text.value='Agent transform';text.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(window.document.querySelectorAll('.block-row').length,1);
   click('settings');const lang=window.document.querySelector('[data-field="settings.language"]');lang.value='en';lang.dispatchEvent(new window.Event('change',{bubbles:true}));await wait();
@@ -77,4 +89,5 @@ test('desktop renderer reads workspace, persists new flow, preferences and exter
   assert.match(window.document.body.textContent,/Agent added/);
  }finally{for(const [k,v] of Object.entries(original)){if(v===undefined)delete globalThis[k];else globalThis[k]=v;}dom.window.close();fs.rmSync(base,{recursive:true,force:true});}
 });
+
 

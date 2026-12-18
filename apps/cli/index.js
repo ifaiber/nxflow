@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {exportFlowPackage,importFlowPackage,encryptFlowPackage,decryptFlowPackage,flowDependencies} from '../../public/flow-package.js';
 import fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {getSettings,setSettings,createWorkspace,openWorkspace,loadWorkspace,saveWorkspace,closeWorkspace,scrub,withRuntimeSecrets} from '../../packages/workspace/index.js';
@@ -7,9 +8,9 @@ import {registry,normalizeFlow,newFlow,addBlock,removeBlock,updateBlock,connect,
 import {evaluateScript} from '../../src/evaluate.js';
 import {sendRequest} from '../../src/server.js';
 const args=process.argv.slice(2),flags={},pos=[];
-for(let i=0;i<args.length;i++){const a=args[i];if(a.startsWith('--')){const k=a.slice(2);if(['json','dry-run','secret','help'].includes(k))flags[k]=true;else{if(!['workspace','file','input','env','type','name','property','value','port','to','after','kind','to-port','path','edge'].includes(k)||!args[i+1]||args[i+1].startsWith('--'))throw Error('Invalid option: '+a);flags[k]=args[++i];}}else pos.push(a);}
+for(let i=0;i<args.length;i++){const a=args[i];if(a.startsWith('--')){const k=a.slice(2);if(['json','dry-run','secret','help','full-collections','no-environments','no-scenarios','encrypted'].includes(k))flags[k]=true;else{if(!['workspace','file','input','env','scenario','type','name','property','value','port','to','after','kind','to-port','path','edge'].includes(k)||!args[i+1]||args[i+1].startsWith('--'))throw Error('Invalid option: '+a);flags[k]=args[++i];}}else pos.push(a);}
 const [group,verb,...rest]=pos;
-const usage=`NXFlow CLI v0.4.0
+const usage=`NXFlow CLI v0.5.0
 nxflow workspace create <directory> <name>
 nxflow workspace open <directory> | list | current | close
 nxflow config get | set <language|theme> <value>
@@ -20,7 +21,10 @@ nxflow request run <id> [--env QA] [--dry-run]
 nxflow env list | create <name> | import <postman.json> | use <id>
 nxflow env set <id> <key> <value> [--secret]
 nxflow flow list | create <name> | import <flow.json> | update <id> --file <flow.json>
-nxflow flow validate <id> | run <id> [--env QA] [--input input.json] [--dry-run]
+nxflow flow validate <id> | run <id> [--env QA] [--scenario QA] [--input input.json] [--dry-run]
+nxflow flow export <id> [--file package.nxflow] [--full-collections] [--encrypted]
+nxflow flow import <package.nxflow> | import <flow.json>
+Encrypted packages use NXFLOW_PACKAGE_PASSWORD; CLI secrets come from NXFLOW_SECRET_<KEY>.
 nxflow flow block list <flow> | get <flow> <block>
 nxflow flow block add <flow> --type <type> --name <name> [--after <block>]
 nxflow flow block update <flow> <block> --property <key> --value <JSON>
@@ -32,7 +36,7 @@ const read=p=>{if(!p)throw Error('JSON file required');return JSON.parse(fs.read
 const required=(v,label)=>{if(!v)throw Error(label+' required');return v;};
 function item(list,key,label){required(key,label);const matches=list.filter(x=>x.id===key||x.name===key);if(matches.length!==1)throw Error((matches.length?'Ambiguous ':'Unknown ')+label+': '+key);return matches[0];}
 function allRequests(m){const rows=[];const walk=(items,c)=>items.forEach(x=>x.items?walk(x.items,c):rows.push({id:x.id,name:x.name,method:x.method,collection:c.name,request:x,owner:items,collectionObject:c}));m.collections.forEach(c=>walk(c.items,c));return rows;}
-function validateFlow(flow,m){return validateGraph(flow,id=>!!findRequest(m.collections,id),id=>findRequest(m.collections,id)?.request);}
+function validateFlow(flow,m){const valid=validateGraph(flow,id=>!!findRequest(m.collections,id),id=>findRequest(m.collections,id)?.request);if(!valid.valid)return valid;try{flowDependencies(m,flow.id);return valid;}catch(e){return {valid:false,errors:[e.message]};}}
 async function main(){
  if(!group||flags.help||group==='help'){console.log(usage);return;}
  if(group==='workspace'){switch(verb){case 'create':{const r=createWorkspace(required(rest[0],'directory'),required(rest[1],'name'));return {path:r.path,name:r.name};}case 'open':{const r=openWorkspace(required(rest[0],'directory'));return {path:r.path,name:r.name};}case 'list':return getSettings().recentWorkspaces;case 'current':return {path:getSettings().activeWorkspace};case 'close':return closeWorkspace();default:throw Error('Unknown workspace command');}}
@@ -50,12 +54,13 @@ async function main(){
   const n=item(f.nodes,nodeKey,'block');
   if(action==='get')return n;
   if(action==='ports')return blockPorts(n,findRequest(m.collections,n.properties.requestId)?.request);
-  if(action==='update'){const key=required(flags.property,'property');let value=required(flags.value,'value');const prop=registry[n.type].properties.find(p=>p.key===key);if(['object','number','bindings'].includes(prop?.kind))value=JSON.parse(value);updateBlock(f,n.id,key,value);return save(n);}
+  if(action==='update'){const key=required(flags.property,'property');let value=required(flags.value,'value');const prop=registry[n.type].properties.find(p=>p.key===key);if(['object','number','bindings','source','sources'].includes(prop?.kind))value=JSON.parse(value);updateBlock(f,n.id,key,value);return save(n);}
   if(action==='connect'){const to=item(f.nodes,flags.to,'destination block'),edge=connectPorts(f,{from:n.id,port:required(flags.port,'output port'),to:to.id,toPort:flags['to-port'],kind:flags.kind||'execution',path:flags.path},id=>findRequest(m.collections,id)?.request);return save(edge);}
   if(action==='delete'){removeBlock(f,n.id);return save({deleted:n.id});}
   throw Error('Unknown block command');
  }
- if(group==='flow'){switch(verb){case 'list':return m.flows.map(({id,name})=>({id,name}));case 'create':{const f=newFlow(required(rest[0],'name'));m.flows.push(f);return save(f);}case 'import':{const raw=read(rest[0]||flags.file);raw.id=raw.id||randomUUID();const f=normalizeFlow(raw);m.flows.push(f);return save({id:f.id,name:f.name});}case 'update':{const f=item(m.flows,rest[0],'flow');const replacement=normalizeFlow({...read(flags.file),id:f.id});m.flows[m.flows.indexOf(f)]=replacement;return save({id:f.id,name:f.name});}case 'validate':case 'run':{const f=item(m.flows,rest[0],'flow'),valid=validateFlow(f,m);if(!valid.valid){process.exitCode=2;return valid;}if(verb==='validate'||flags['dry-run'])return valid;const safe=withRuntimeSecrets(m),env=flags.env?item(safe.environments,flags.env,'environment'):safe.environments.find(x=>x.id===safe.activeEnv);return runFlow(f,{collections:safe.collections,globals:safe.globals,environment:env,input:flags.input?read(flags.input):{},execute:sendRequest,evaluateScript});}case 'export':return item(m.flows,rest[0],'flow');default:throw Error('Unknown flow command');}}
+ if(group==='flow'){switch(verb){case 'list':return m.flows.map(({id,name})=>({id,name}));case 'create':{const f=newFlow(required(rest[0],'name'));m.flows.push(f);return save(f);}case 'import':{let raw=read(rest[0]||flags.file);if(raw.format==='nxflow-encrypted-package')raw=await decryptFlowPackage(raw,process.env.NXFLOW_PACKAGE_PASSWORD);if(raw.format==='nxflow-package'){const imported=importFlowPackage(m,raw);Object.assign(m,imported.model);return save({id:imported.rootFlowId,warning:'Secret values are not persisted by CLI; set runtime variables or import in desktop to store secrets.'});}raw.id=raw.id||randomUUID();const f=normalizeFlow(raw);m.flows.push(f);return save({id:f.id,name:f.name});}case 'update':{const f=item(m.flows,rest[0],'flow');const replacement=normalizeFlow({...read(flags.file),id:f.id});m.flows[m.flows.indexOf(f)]=replacement;return save({id:f.id,name:f.name});}case 'validate':case 'run':{const f=item(m.flows,rest[0],'flow'),valid=validateFlow(f,m);if(!valid.valid){process.exitCode=2;return valid;}if(verb==='validate'||flags['dry-run'])return valid;const safe=withRuntimeSecrets(m),env=flags.env?item(safe.environments,flags.env,'environment'):safe.environments.find(x=>x.id===safe.activeEnv);return runFlow(safe.flows.find(x=>x.id===f.id),{flows:safe.flows,scenarioId:flags.scenario,collections:safe.collections,globals:safe.globals,environment:env,input:flags.input?read(flags.input):{},execute:sendRequest,evaluateScript});}case 'export':{const f=item(m.flows,rest[0],'flow'),model=flags.encrypted?withRuntimeSecrets(m):m;let out=exportFlowPackage(model,f.id,{completeCollections:!!flags['full-collections'],environments:!flags['no-environments'],scenarios:!flags['no-scenarios'],includeSecrets:!!flags.encrypted});if(flags.encrypted)out=await encryptFlowPackage(out,process.env.NXFLOW_PACKAGE_PASSWORD);if(flags.file){fs.writeFileSync(flags.file,JSON.stringify(out,null,2)+'\n',{flag:'wx',mode:0o600});return {file:flags.file,rootFlowId:f.id};}return out;}default:throw Error('Unknown flow command');}}
  throw Error('Unknown command: '+group);
 }
 try{const result=await main();if(result!==undefined)console.log(JSON.stringify(result,null,2));}catch(e){console.error(JSON.stringify({error:e.message}));process.exitCode=1;}
+

@@ -1,6 +1,13 @@
 # Changelog
 
-## Próxima versión
+## 0.5.0
+- Fuentes tipadas, Select con rutas y exploración JSON, selector inline para entradas, variables por ID, configuración y escenarios por Flow.
+- Bloques de datos, subflows locales, Repeat, Collect, Delay, Assert, Display, Log y activación por datos (HTTP explícito).
+- Paquetes .nxflow selectivos con dependencias transitivas, importación con validación/conflictos, cifrado opcional, integración CLI y vault.
+- Resúmenes de ejecución persistentes, inspección de salidas y pruebas integrales con HTTP real.
+- Se mantiene el esquema v3 de forma aditiva.
+
+### Rediseño del editor
 - Editor visual centrado en el lienzo: paleta buscable, peticiones guardadas, tarjetas con vistas previas y origen de las variables sin mostrar sus valores.
 - Zoom, desplazamiento con arrastre, paneles plegables y bandeja de entrada/resultados.
 - Se mantiene el esquema v3 y el motor compartido con la CLI.

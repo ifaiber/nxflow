@@ -7,7 +7,7 @@ import {configDir,loadWorkspace,saveWorkspace,validateModel} from '../../package
 // and resource scope/ID distinguish identical variable names in different environments.
 const identity=dir=>createHash('sha256').update(process.platform==='win32'?dir.toLowerCase():dir).digest('hex');
 function* slots(model){
- for(const [scope,id,variables] of [['global','',model.globals],...model.environments.map(x=>['env',x.id,x.variables]),...model.collections.map(x=>['collection',x.id,x.variables])]){
+ for(const [scope,id,variables] of [['global','',model.globals],...model.environments.map(x=>['env',x.id,x.variables]),...model.collections.map(x=>['collection',x.id,x.variables]),...model.flows.flatMap(f=>[['flow',f.id,f.configurations||[]],...(f.scenarios||[]).map(s=>['scenario',f.id+':'+s.id,s.variables||[]])])]){
   const seen=new Map();
   for(const v of variables){if(!v.secret)continue;const count=seen.get(v.key)||0;seen.set(v.key,count+1);yield [JSON.stringify([scope,id,v.key,count]),v];}
  }
@@ -72,3 +72,4 @@ export function createSecretVault(encryption,{directory=path.join(configDir(),'s
  }
  return {hydrate,save};
 }
+

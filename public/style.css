@@ -131,3 +131,10 @@ html[data-theme=light] .type-variables,html[data-theme=light] .type-getVariable{
 @media(max-width:780px){header{gap:6px;padding:0 8px}.brand{font-size:15px}.flow-grid{grid-template-columns:minmax(0,1fr) 210px}.flow-title .eyebrow{display:none}.flow-title input{font-size:14px}.toolbar-spacer{display:none}.env-select select{max-width:100px}}
 
 .canvas-scroll{cursor:grab;touch-action:none}.canvas-scroll.panning{cursor:grabbing}.canvas-scroll .node{cursor:move}
+.source-editor{display:grid;gap:5px;padding:6px;border:1px solid var(--border);border-radius:5px;background:var(--canvas)}
+.source-editor select,.source-editor input,.source-editor textarea{width:100%;min-width:0}
+.block-palette{max-height:55vh;overflow:auto}
+.node.active{z-index:3}
+.inline-source-popover{position:absolute;top:52px;left:calc(100% + 12px);width:240px;background:var(--panel-raised);border:1px solid var(--accent);border-radius:7px;padding:10px;box-shadow:0 8px 20px #0005;z-index:8;cursor:default;user-select:text;display:grid;gap:6px}
+.inline-source-popover input,.inline-source-popover select,.inline-source-popover textarea{width:100%;min-width:0}
+.node-result{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}

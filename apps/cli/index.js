@@ -11,7 +11,7 @@ import {sendRequest} from '../../src/server.js';
 const args=process.argv.slice(2),flags={},pos=[];
 for(let i=0;i<args.length;i++){const a=args[i];if(a.startsWith('--')){const k=a.slice(2);if(['json','dry-run','secret','help','full-collections','no-environments','no-scenarios','encrypted','history'].includes(k))flags[k]=true;else{if(!['workspace','file','input','env','scenario','type','name','property','value','port','to','after','kind','to-port','path','edge'].includes(k)||!args[i+1]||args[i+1].startsWith('--'))throw Error('Invalid option: '+a);flags[k]=args[++i];}}else pos.push(a);}
 const [group,verb,...rest]=pos;
-const usage=`NXFlow CLI v0.6.0
+const usage=`NXFlow CLI v0.6.1
 nxflow workspace create <directory> <name>
 nxflow workspace open <directory> | list | current | close
 nxflow config get | set <language|theme> <value>

@@ -1,4 +1,4 @@
-# NXFlow — v0.6.0
+# NXFlow — v0.6.1
 
 API development & automation platform: aplicación de escritorio, cliente HTTP, colecciones, entornos, editor visual de flows y CLI para personas y agentes.
 
@@ -202,3 +202,11 @@ Para un paquete cifrado, establece `NXFLOW_PACKAGE_PASSWORD` en el entorno del p
 - Exportar paquetes incluye los snapshots referenciados y las peticiones/subflows utilizados por estos y por sus grafos vivos. El importador conserva snapshots existentes y rechaza versiones con el mismo ID pero contenido diferente. No se exportan snapshots no referenciados.
 - Las referencias por nombre e ID de Create Variable se sincronizan al modificar o eliminar. El servidor local sirve todos los módulos del editor y las búsquedas de dependencias usan índices de grafo.
 - Pendiente: ejecución HTTP paralela, reintentos explícitos con políticas de idempotencia, depuración y pruebas TypeScript/FQL. No se han validado visualmente las nuevas opciones en Windows.
+
+
+## Editor gráfico (0.6.1)
+
+- Clic o clic derecho sobre una zona libre del lienzo: menú de bloques y peticiones guardadas, con búsqueda. Los nuevos bloques se colocan en el punto elegido sin crear conexiones implícitas. Arrastrar sigue desplazando el lienzo. El botón + Bloque abre el mismo menú.
+- Clic o clic derecho sobre un cable: Desconectar cable. También se puede seleccionar y pulsar Delete/Backspace; Undo restaura la conexión. Al quitar un cable de una variable de Request, el Select que dependía de ese cable se retira y vuelve a aplicarse el valor normal de la petición.
+- HTTP Request ofrece selección de petición guardada desde el bloque, acceso al editor de la petición y retorno al flow. Las variables se configuran mediante orígenes de datos; timeout, overrides y conexiones permanecen en secciones desplegables. Los puertos adicionales se despliegan bajo demanda; los conectados siempre se muestran.
+- Tema oscuro grafito y azul, tema claro con acento azul. Se mantienen el esquema del workspace y el motor 0.6.0; Request exige señal de ejecución explícita.

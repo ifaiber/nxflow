@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+- Menú de inserción contextual con búsqueda y colocación libre. Selección/desconexión de cables desde el lienzo y Undo.
+- Request compacto con selección de peticiones, orígenes de variables, edición de petición con retorno y puertos avanzados desplegables.
+- Paleta azul y gris grafito; tema claro azul.
+- Pruebas automatizadas de interacción y regresión.
+
 ## 0.6.0
 - Auditoría en tres pasadas: carga de módulos del escritorio, alias estables de variables, validación de snapshots y dependencias de exportación.
 - Motor: If, Condition múltiple, Join, While, Break, Continue y rutas Error explícitas.

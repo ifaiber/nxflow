@@ -36,7 +36,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   server=createServer({allowRequests:false});await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});origin='http://127.0.0.1:'+server.address().port;
   setup();
   const open=()=>{
-   window=new BrowserWindow({width:1440,height:940,minWidth:860,minHeight:620,title:'NXFlow',backgroundColor:'#0e151b',autoHideMenuBar:true,webPreferences:{preload:fileURLToPath(new URL('./preload.cjs',import.meta.url)),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+   window=new BrowserWindow({width:1440,height:940,minWidth:860,minHeight:620,title:'NXFlow',backgroundColor:'#1b1f26',autoHideMenuBar:true,webPreferences:{preload:fileURLToPath(new URL('./preload.cjs',import.meta.url)),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
    window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',(event,url)=>{if(url!==origin+'/')event.preventDefault();});
    window.webContents.session.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));
    window.on('closed',()=>{window=null;});window.loadURL(origin+'/');
@@ -45,3 +45,4 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
  }).catch(error=>{dialog.showErrorBox('NXFlow',error.message);app.quit();});
  app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});app.on('before-quit',()=>{for(const controller of controllers.values())controller.abort();server?.close();});
 }
+

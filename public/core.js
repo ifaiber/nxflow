@@ -1,6 +1,6 @@
 import {resolveFlowVersion,checkCall} from './flow-versions.js';
 import {resolveSource,selectPath,configurationValues} from './data-sources.js';
-import {normalizeFlow,validateFlow,defaults,inputExpression,execEdges,reachable,pureTypes,autoTypes} from './flow-model.js';
+import {normalizeFlow,validateFlow,defaults,inputExpression,execEdges,reachable,pureTypes,activatesOnData} from './flow-model.js';
 export const uid = () => crypto.randomUUID();
 export const request = (name='Nueva petición') => ({id:uid(),name,method:'GET',url:'',headers:[],params:[],auth:{type:'none'},body:'',bodyType:'none'});
 export const pairs = values => (values||[]).map(v=>({key:v.key??v.name??'',value:v.value??'',enabled:!(v.disabled||v.enabled===false)}));
@@ -97,7 +97,7 @@ export async function runFlow(raw,{collections=[],globals=[],environment,input={
  const configuration=Object.assign(configurationValues(flow,vars(environment?.variables),vars(globals)),configurationOverrides);
  const secretValues=[...globals,...(environment?.variables||[]),...collections.flatMap(c=>c.variables||[]),...(flow.configurations||[]),...(scenario?.variables||[]),...flows.flatMap(f=>f.configurations||[])].filter(v=>v.secret&&typeof v.value==='string'&&v.value).map(v=>v.value);
  const redact=value=>typeof value==='string'?secretValues.reduce((v,secret)=>v.split(secret).join('[REDACTED]'),value):Array.isArray(value)?value.map(redact):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([k,v])=>[redact(k),redact(v)])):value;
- const notify=(n,state,result,iteration)=>onStep(n,state,redact(result),iteration);
+ const notify=(n,state,result,iteration,details)=>onStep(n,state,redact(result),iteration,redact(details));
  const parameters=flow.nodes.find(n=>n.id===flow.start).properties.parameters||{};if(input&&typeof input==='object'&&!Array.isArray(input))input={...parameters,...input};
  const inputTypes=flow.nodes.find(n=>n.id===flow.start).properties.parameterTypes||{};
  for(const [key,spec] of Object.entries(inputTypes)){if(!Object.hasOwn(Object(input),key)){if(spec.required)throw Error('Missing required input: '+key);continue;}const value=input[key],type=value===null?'null':Array.isArray(value)?'array':typeof value;if(spec.type!=='any'&&type!==spec.type)throw Error('Invalid input type: '+key+' (expected '+spec.type+')');}
@@ -111,7 +111,7 @@ export async function runFlow(raw,{collections=[],globals=[],environment,input={
  const executed=new Set(),variableAliases=new Map();
  const writeVariable=(key,value)=>{locals[key]=value;const alias=variableAliases.get(key);if(alias)locals[alias]=value;};
  const deleteVariable=key=>{delete locals[key];const alias=variableAliases.get(key);if(alias)delete locals[alias];};
- const implicitlyActivated=n=>(autoTypes.has(n.type)||pureTypes.has(n.type))&&!triggered.has(n.id);
+ const implicitlyActivated=n=>activatesOnData(n)&&!triggered.has(n.id);
  function sourceKeys(source){if(!source)return [];if(source.type==='getVariable')return [source.key];if(source.type==='select')return sourceKeys(source.source);if(source.type==='list')return source.items.flatMap(sourceKeys);if(source.type==='record')return Object.values(source.fields).flatMap(sourceKeys);return [];}
  function neededVariables(n){const p=n.properties;return [...(p.inputs||[]).flatMap(b=>sourceKeys(b.source)),...(p.configurations||[]).flatMap(b=>sourceKeys(b.source)),...Object.values(p.sources||{}).flatMap(sourceKeys),...sourceKeys(p.source),...(n.type==='getVariable'?[p.key]:[])];}
 
@@ -156,7 +156,7 @@ export async function runFlow(raw,{collections=[],globals=[],environment,input={
    for(const edge of incoming.get(id)){if(!values.has(edge.from)&&!ensurePure(edge.from,visiting))return false;const v=portValue(edge,values);if(!v.ready)return false;data[edge.toPort]=v.value;}
    const p={...defaults(n.type),...n.properties};
    if(neededVariables(n).some(k=>!Object.hasOwn(locals,k)))return false;
-   const result=n.type==='getVariable'?locals[p.key]:sourceValue(p.source,data.value);if(result===undefined)throw Error('Missing Select input');check();executed.add(id);values.set(id,outputPorts(n,result));blocks[id]=result;blocks[n.name]=result;results.push({id,name:n.name,type:n.type,result});notify(n,'done',result,iteration);visiting.delete(id);return true;
+   const result=n.type==='getVariable'?locals[p.key]:sourceValue(p.source,data.value);if(result===undefined)throw Error('Missing Select input');check();executed.add(id);values.set(id,outputPorts(n,result));blocks[id]=result;blocks[n.name]=result;results.push({id,name:n.name,type:n.type,result});notify(n,'done',result,iteration,{inputs:data,outputs:Object.fromEntries(values.get(id))});visiting.delete(id);return true;
   }
   while(pending.size){
    if(signal?.aborted)throw Error('Ejecución cancelada');
@@ -225,12 +225,12 @@ export async function runFlow(raw,{collections=[],globals=[],environment,input={
     else throw Error('Unsupported block '+n.type);
     if(signal?.aborted)throw Error('Ejecución cancelada');
     blocks[n.id]=result;if(n.name!==n.id&&!flow.nodes.some(x=>x.id===n.name))blocks[n.name]=result;
-    values.set(id,outputPorts(n,result,namedOutputs));last=result;results.push({id:n.id,name:n.name,type:n.type,result,...(iteration?{iteration:iteration.index}:{})});notify(n,'done',result,iteration);
+    values.set(id,outputPorts(n,result,namedOutputs));last=result;results.push({id:n.id,name:n.name,type:n.type,result,...(iteration?{iteration:iteration.index}:{})});notify(n,'done',result,iteration,{inputs:data,outputs:Object.fromEntries(values.get(id)),signals:ports});
     if(control)break;
     for(const port of ports)signalTo(id,port,result);
     for(const edge of outgoing.get(id).filter(e=>e.kind==='data'))if(!stops.has(edge.to)&&!completed.has(edge.to)&&implicitlyActivated(byId.get(edge.to)))pending.set(edge.to,result);
    }catch(e){notify(n,'error',e.message,iteration);if(signal?.aborted||!nextExec(id,'error').length)throw e;
-    const failure={error:e.message};blocks[id]=failure;if(n.name!==n.id&&!byId.has(n.name))blocks[n.name]=failure;values.set(id,new Map([['errorDetails',failure]]));results.push({id,name:n.name,type:n.type,result:failure,...(iteration?{iteration:iteration.index}:{})});last=failure;signalTo(id,'error',failure);
+    const failure={error:e.message};blocks[id]=failure;if(n.name!==n.id&&!byId.has(n.name))blocks[n.name]=failure;values.set(id,new Map([['errorDetails',failure]]));results.push({id,name:n.name,type:n.type,result:failure,...(iteration?{iteration:iteration.index}:{})});last=failure;signalTo(id,'error',failure);for(const edge of outgoing.get(id).filter(e=>e.kind==='data'&&e.port==='errorDetails'))if(!stops.has(edge.to)&&!completed.has(edge.to)&&implicitlyActivated(byId.get(edge.to)))pending.set(edge.to,failure);
    }
   }
   if(!iteration&&!terminal)throw Error('Flow ended without reaching Done');

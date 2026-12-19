@@ -1,4 +1,4 @@
-# NXFlow — v0.6.1
+# NXFlow — v0.6.2
 
 API development & automation platform: aplicación de escritorio, cliente HTTP, colecciones, entornos, editor visual de flows y CLI para personas y agentes.
 
@@ -204,9 +204,13 @@ Para un paquete cifrado, establece `NXFLOW_PACKAGE_PASSWORD` en el entorno del p
 - Pendiente: ejecución HTTP paralela, reintentos explícitos con políticas de idempotencia, depuración y pruebas TypeScript/FQL. No se han validado visualmente las nuevas opciones en Windows.
 
 
-## Editor gráfico (0.6.1)
+## Editor gráfico (0.6.2)
 
 - Clic o clic derecho sobre una zona libre del lienzo: menú de bloques y peticiones guardadas, con búsqueda. Los nuevos bloques se colocan en el punto elegido sin crear conexiones implícitas. Arrastrar sigue desplazando el lienzo. El botón + Bloque abre el mismo menú.
 - Clic o clic derecho sobre un cable: Desconectar cable. También se puede seleccionar y pulsar Delete/Backspace; Undo restaura la conexión. Al quitar un cable de una variable de Request, el Select que dependía de ese cable se retira y vuelve a aplicarse el valor normal de la petición.
 - HTTP Request ofrece selección de petición guardada desde el bloque, acceso al editor de la petición y retorno al flow. Las variables se configuran mediante orígenes de datos; timeout, overrides y conexiones permanecen en secciones desplegables. Los puertos adicionales se despliegan bajo demanda; los conectados siempre se muestran.
-- Tema oscuro grafito y azul, tema claro con acento azul. Se mantienen el esquema del workspace y el motor 0.6.0; Request exige señal de ejecución explícita.
+- Tema oscuro grafito y azul, tema claro con acento azul. Se mantiene el esquema v3 del workspace.
+- Arrastra una salida a una zona libre del lienzo para crear un bloque compatible y conectarlo en una sola operación (Undo revierte ambas). Las entradas dinámicas de Evaluate se crean automáticamente.
+- Request permite activación mediante Send (predeterminada) o al recibir datos de un bloque activo. Si Send está conectado, la señal tiene prioridad y el bloque espera todas sus entradas. Las peticiones aisladas no se ejecutan. Al arrastrar datos a una petición guardada con una sola variable, se crea el bloque en modo datos.
+- Después de ejecutar, el icono de inspección en el encabezado permite ver los datos recibidos, elegir una salida real y crear un Select conectado desde una ruta JSON Pointer. Los valores marcados como secretos se redactan y las vistas previas permanecen en memoria.
+- Al desvincular una entrada dinámica se retira el Select dependiente; al editar variables en una petición guardada se eliminan las conexiones correspondientes a variables que ya no existen en los diagramas actuales. Las versiones de diagramas congeladas no se modifican.

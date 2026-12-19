@@ -204,3 +204,11 @@ html[data-theme=light] .source-chip.environment{color:#28589e}
 html[data-theme=light] .canvas{background-image:radial-gradient(#c4cddd .8px,transparent .8px)}
 .extra-ports{position:absolute;bottom:4px;left:10px;right:10px;text-align:left;color:var(--muted);font-size:10px;padding:3px 6px;cursor:pointer;border-top:1px solid var(--border);border-radius:0}
 .extra-ports:hover{color:var(--accent)}
+
+/* Compact, local runtime inspection and request trigger settings. */
+.request-trigger{margin:12px 0;display:grid;gap:5px}
+.request-trigger small{line-height:1.4}
+.output-explorer select{width:100%;margin:6px 0}
+.output-explorer .node-result{max-height:220px;overflow:auto}
+.output-explorer button{margin-top:6px}
+.inspect-output{background:transparent;border:0;color:var(--accent);padding:0 3px;cursor:pointer;font-size:15px;flex:none}

@@ -5,10 +5,11 @@ const expr=(initial='null')=>prop('expression','Expresión JSON / referencias','
 const done=[['done','Done']];
 const sourceProp=type=>prop('source','Origen de datos','source',defaultSource(type));
 export const autoTypes=new Set(['evaluate','merge','condition','switch','join','createVariable','display','log','collect','output','assert','delay','variables']);
+export const activatesOnData=n=>autoTypes.has(n.type)||pureTypes.has(n.type)||n.type==='request'&&n.properties.trigger==='data';
 export const pureTypes=new Set([...sourceTypes.filter(t=>t!=='expression'),'select']);
 export const registry=Object.freeze({
  start:{label:'Start',ports:[['start','Start']],properties:[prop('parameters','Entradas de ejecución (JSON)','object',{}),prop('parameterTypes','Tipos y requisitos (JSON)','object',{})]},
- request:{label:'Request',ports:[...done,['success','Success'],['fail','Fail']],properties:[prop('requestId','Petición guardada','request',''),prop('overrides','Overrides JSON','object',{}),prop('sources','Orígenes de variables','sources',{}),prop('timeout','Timeout (ms)','number',30000,{min:1,max:120000})]},
+ request:{label:'Request',ports:[...done,['success','Success'],['fail','Fail']],properties:[prop('requestId','Petición guardada','request',''),prop('trigger','Activación','select','signal',{options:[['signal','Señal Send'],['data','Al recibir datos']]}),prop('overrides','Overrides JSON','object',{}),prop('sources','Orígenes de variables','sources',{}),prop('timeout','Timeout (ms)','number',30000,{min:1,max:120000})]},
  evaluate:{label:'Evaluate',ports:[...done,['error','Error']],properties:[prop('mode','Modo','select','json',{options:[['json','JSON'],['javascript','JavaScript']]}),prop('inputs','Entradas vinculadas','bindings',[]),expr(),prop('script','JavaScript (return ...)','code','return input;',{when:{mode:'javascript'}})]},
  variables:{label:'Set Variable',ports:done,properties:[prop('operation','Operación','select','set',{options:[['set','Set'],['append','Append'],['increment','Increment'],['delete','Delete']]}),expr('{}')]},
  getVariable:{label:'Get Variable',ports:done,properties:[prop('key','Variable del Flow','text','')]},
@@ -83,7 +84,7 @@ function edgePorts(f,e,requestFor){
  // Structural loads do not have the collection. Validate discovered request ports at execution/editor time.
  if(!b&&!requestFor&&e.kind==='data'&&dest.type==='request'&&typeof e.toPort==='string'&&e.toPort.startsWith('var:')&&e.toPort.length>4)b=defPort(e.toPort,e.toPort,'data');
  if(!a||!b||a.type!=='any'&&b.type!=='any'&&a.type!==b.type&&!e.path)throw Error('Incompatible ports: '+e.port+' → '+e.toPort);
- if(e.path!==undefined&&(e.kind!=='data'||typeof e.path!=='string'||!e.path||e.path.split('.').some(k=>!k||blockedKeys.has(k))))throw Error('Invalid data path');
+ if(e.path!==undefined&&(e.kind!=='data'||typeof e.path!=='string'||!e.path||(e.path.startsWith('/')?e.path.slice(1).split('/').map(k=>k.replace(/~1/g,'/').replace(/~0/g,'~')):e.path.replace(/\[(\d+)\]/g,'.$1').split('.')).some(k=>blockedKeys.has(k)||!e.path.startsWith('/')&&!k)))throw Error('Invalid data path');
  return {a,b};
 }
 export function connectPorts(f,{from,port,to,toPort,kind='execution',path},requestFor){
@@ -173,7 +174,7 @@ export function validateStructure(f){
 export function reachable(f,starts,stops=new Set()){
  const seen=new Set(),queue=[...starts],nodes=new Map(f.nodes.map(n=>[n.id,n])),outgoing=new Map(f.nodes.map(n=>[n.id,[]])),triggered=new Set();
  for(const e of f.edges){outgoing.get(e.from)?.push(e);if(e.kind==='execution')triggered.add(e.to);}
- for(let i=0;i<queue.length;i++){const id=queue[i];if(seen.has(id)||stops.has(id))continue;seen.add(id);for(const e of outgoing.get(id)||[]){const target=nodes.get(e.to);if(e.kind==='execution'||(autoTypes.has(target.type)||pureTypes.has(target.type))&&!triggered.has(e.to))queue.push(e.to);}}
+ for(let i=0;i<queue.length;i++){const id=queue[i];if(seen.has(id)||stops.has(id))continue;seen.add(id);for(const e of outgoing.get(id)||[]){const target=nodes.get(e.to);if(e.kind==='execution'||activatesOnData(target)&&!triggered.has(e.to))queue.push(e.to);}}
  return seen;
 }
 export function validateFlow(raw,hasRequest=()=>true,requestFor){

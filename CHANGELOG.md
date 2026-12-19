@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.2
+- Arrastrar una salida a un espacio libre crea un bloque compatible con conexión y Undo atómico.
+- HTTP Request puede activarse al recibir datos; Send explícito tiene prioridad y las peticiones aisladas no se ejecutan.
+- Inspección de entradas y salidas por puerto con extracción visual de campos a Select, rutas JSON Pointer y redacción de secretos.
+- Limpieza de Select desvinculados y puertos de variables obsoletos al editar peticiones compartidas.
+- Pruebas de editor, motor y paquetes con dependencias.
+
 ## 0.6.1
 - Menú de inserción contextual con búsqueda y colocación libre. Selección/desconexión de cables desde el lienzo y Undo.
 - Request compacto con selección de peticiones, orígenes de variables, edición de petición con retorno y puertos avanzados desplegables.
